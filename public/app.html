@@ -15,7 +15,8 @@
   * { font-family: 'Geist', 'Plus Jakarta Sans', system-ui, sans-serif; }
   .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace; letter-spacing: -0.02em; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+  ::-webkit-scrollbar-thumb { background: #3a4150; border-radius: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
   .fade-in { animation: fadeIn .25s ease-out; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
   .score-ring { transition: stroke-dashoffset .5s ease; }
@@ -23,10 +24,10 @@
   .tag-chip { display:inline-flex; align-items:center; gap:4px; }
   details > summary { cursor: pointer; }
   details > summary::-webkit-details-marker { display:none; }
-  .card-elevate { box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04), 0 10px 28px -14px rgba(15,23,42,0.18); transition: box-shadow .2s ease, transform .2s ease; }
-  .card-elevate-hover:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 2px 6px rgba(15,23,42,0.06), 0 18px 38px -14px rgba(15,23,42,0.24); }
-  .bg-dotgrid { background-image: radial-gradient(rgba(15,118,110,0.16) 1px, transparent 1px); background-size: 20px 20px; }
-  .bg-dotgrid-soft { background-image: radial-gradient(rgba(15,23,42,0.06) 1px, transparent 1px); background-size: 22px 22px; }
+  .card-elevate { box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 1px 2px rgba(0,0,0,0.4), 0 10px 28px -14px rgba(0,0,0,0.55); transition: box-shadow .2s ease, transform .2s ease; }
+  .card-elevate-hover:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 10px rgba(0,0,0,0.5), 0 18px 38px -14px rgba(0,0,0,0.7); }
+  .bg-dotgrid { background-image: radial-gradient(rgba(45,212,191,0.4) 1px, transparent 1px); background-size: 20px 20px; }
+  .bg-dotgrid-soft { background-image: radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px); background-size: 22px 22px; }
   .sheen { position: relative; }
   .sheen::after {
     content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0;
@@ -38,9 +39,30 @@
   .btn-tactile { transition: transform .15s ease, box-shadow .15s ease; }
   .btn-tactile:hover { transform: translateY(-1px) scale(1.015); }
   .btn-tactile:active { transform: translateY(0) scale(0.98); }
+
+  /* ---- Dark theme (Cred-style) overrides ----
+     The markup below is written with light-theme Tailwind utility classes
+     (bg-white, text-slate-900, border-slate-200, ...); rather than rewrite every
+     occurrence, this block remaps those same classes to a dark palette in one
+     place, since every usage in this file is the same "dark text / light
+     surface" intent and none needs to stay light. */
+  .bg-white, .bg-white\/90 { background-color: #12161d !important; }
+  .bg-slate-50, .bg-slate-50\/60 { background-color: #171c24 !important; }
+  .bg-slate-100 { background-color: #1c222c !important; }
+  .bg-slate-200 { background-color: #242b35 !important; }
+  .hover\:bg-slate-50:hover { background-color: #1a2029 !important; }
+  .border-slate-100 { border-color: rgba(255,255,255,0.07) !important; }
+  .border-slate-200, .border-slate-300 { border-color: rgba(255,255,255,0.12) !important; }
+  .text-slate-900 { color: #f4f6f8 !important; }
+  .text-slate-800 { color: #e3e7eb !important; }
+  .text-slate-700 { color: #c4ccd6 !important; }
+  .text-slate-600, .hover\:text-slate-600:hover { color: #9aa4b2 !important; }
+  .text-slate-500 { color: #7b8594 !important; }
+  .text-slate-400 { color: #5b6472 !important; }
+  .text-slate-300 { color: #434b57 !important; }
 </style>
 </head>
-<body class="text-slate-800 min-h-screen" style="background: radial-gradient(ellipse 70% 45% at 50% -8%, rgba(204,251,241,0.55), transparent 60%), radial-gradient(ellipse 45% 35% at 100% 15%, rgba(254,249,195,0.35), transparent 60%), radial-gradient(rgba(15,23,42,0.045) 1px, transparent 1px) 0 0/22px 22px, #f8fafc;">
+<body class="text-slate-800 min-h-screen" style="background: radial-gradient(ellipse 70% 45% at 50% -8%, rgba(45,212,191,0.16), transparent 60%), radial-gradient(ellipse 45% 35% at 100% 15%, rgba(250,204,21,0.08), transparent 60%), radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px) 0 0/22px 22px, #0a0e14;">
 <div id="toast-root" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
 <div id="app" class="min-h-screen"></div>
 <div id="comment-modal-root"></div>
@@ -88,7 +110,7 @@ function confirmModal(opts){
         <p class="text-sm text-slate-600 mb-5">${esc(opts.message || '')}</p>
         <div class="flex justify-end gap-2">
           <button id="confirm-modal-cancel" class="text-sm font-medium px-4 py-2 rounded-full border border-slate-200 hover:bg-slate-50">Cancel</button>
-          <button id="confirm-modal-ok" class="text-sm font-semibold px-4 py-2 rounded-full ${opts.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-teal-800 hover:bg-teal-900'} text-white shadow-sm">${esc(opts.confirmLabel || 'Confirm')}</button>
+          <button id="confirm-modal-ok" class="text-sm font-semibold px-4 py-2 rounded-full ${opts.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-teal-500 hover:bg-teal-600'} text-white shadow-sm">${esc(opts.confirmLabel || 'Confirm')}</button>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -123,8 +145,8 @@ function pickRoleCategoryModal(){
           <div class="mb-4">
             <label class="text-xs font-semibold text-slate-500 uppercase block mb-1.5">Role type</label>
             <div class="flex gap-2">
-              <button type="button" data-group="Tech" class="role-group-btn flex-1 text-sm font-semibold px-3 py-2 rounded-xl border transition ${group==='Tech' ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}">Tech</button>
-              <button type="button" data-group="Non-Tech" class="role-group-btn flex-1 text-sm font-semibold px-3 py-2 rounded-xl border transition ${group==='Non-Tech' ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}">Non-Tech</button>
+              <button type="button" data-group="Tech" class="role-group-btn flex-1 text-sm font-semibold px-3 py-2 rounded-xl border transition ${group==='Tech' ? 'bg-teal-500 border-teal-500 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}">Tech</button>
+              <button type="button" data-group="Non-Tech" class="role-group-btn flex-1 text-sm font-semibold px-3 py-2 rounded-xl border transition ${group==='Non-Tech' ? 'bg-teal-500 border-teal-500 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}">Non-Tech</button>
             </div>
           </div>
           <div class="mb-1">
@@ -137,7 +159,7 @@ function pickRoleCategoryModal(){
           </div>
           <div class="flex justify-end gap-2 mt-5">
             <button id="role-cat-cancel" class="text-sm font-medium px-4 py-2 rounded-full border border-slate-200 hover:bg-slate-50">Cancel</button>
-            <button id="role-cat-ok" class="text-sm font-semibold px-4 py-2 rounded-full bg-teal-800 hover:bg-teal-900 text-white shadow-sm">Create role</button>
+            <button id="role-cat-ok" class="text-sm font-semibold px-4 py-2 rounded-full bg-teal-500 hover:bg-teal-600 text-white shadow-sm">Create role</button>
           </div>
         </div>`;
       overlay.querySelectorAll('.role-group-btn').forEach(btn=>{
@@ -362,30 +384,30 @@ async function renderRolesInto(roles){
   root.innerHTML = `
     <div class="relative overflow-hidden rounded-2xl border border-slate-200 mb-6 px-6 py-8 card-elevate"
       style="background:
-        radial-gradient(ellipse 60% 80% at 15% 20%, rgba(204,251,241,0.7), transparent 60%),
-        radial-gradient(ellipse 50% 70% at 85% 0%, rgba(254,249,195,0.6), transparent 60%),
-        radial-gradient(ellipse 50% 70% at 100% 100%, rgba(224,242,254,0.6), transparent 60%),
-        #ffffff;">
+        radial-gradient(ellipse 60% 80% at 15% 20%, rgba(45,212,191,0.22), transparent 60%),
+        radial-gradient(ellipse 50% 70% at 85% 0%, rgba(250,204,21,0.14), transparent 60%),
+        radial-gradient(ellipse 50% 70% at 100% 100%, rgba(56,189,248,0.14), transparent 60%),
+        #10141b;">
       <div class="absolute inset-0 bg-dotgrid" style="mask-image:linear-gradient(to bottom, black, transparent 85%);-webkit-mask-image:linear-gradient(to bottom, black, transparent 85%); opacity:0.5;"></div>
       <div class="relative flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <div class="text-xs font-bold tracking-widest text-teal-800 uppercase mb-1">Hiring Scorecards</div>
+          <div class="text-xs font-bold tracking-widest text-teal-300 uppercase mb-1">Hiring Scorecards</div>
           <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Roles</h1>
           <p class="text-sm text-slate-600 mt-1">Define a role once, score every resume the same way — instantly.</p>
         </div>
-        <button id="new-role-btn" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
+        <button id="new-role-btn" class="bg-teal-500 hover:bg-teal-600 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
       </div>
     </div>
     ${roles.length === 0 ? '' : `
       <div class="flex items-center gap-2 mb-4">
         ${['All','Tech','Non-Tech'].map(g=>`
-          <button type="button" data-filter="${g}" class="role-filter-btn text-xs font-semibold px-3.5 py-1.5 rounded-full border transition ${rolesGroupFilter===g ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50 bg-white'}">${g}</button>
+          <button type="button" data-filter="${g}" class="role-filter-btn text-xs font-semibold px-3.5 py-1.5 rounded-full border transition ${rolesGroupFilter===g ? 'bg-teal-500 border-teal-500 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50 bg-white'}">${g}</button>
         `).join('')}
       </div>`}
     ${roles.length === 0 ? `
       <div class="border-2 border-dashed border-slate-200 rounded-2xl py-16 text-center">
         <p class="text-slate-600 mb-4">Nothing here yet — paste in a job description and watch a scorecard build itself in seconds.</p>
-        <button id="new-role-btn-2" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
+        <button id="new-role-btn-2" class="bg-teal-500 hover:bg-teal-600 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
       </div>` : visibleRoles.length === 0 ? `
       <div class="border-2 border-dashed border-slate-200 rounded-2xl py-16 text-center text-slate-500">No roles in "${esc(rolesGroupFilter)}" yet.</div>` : `
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -519,7 +541,7 @@ function renderDefineForm(){
         </label>
         <span id="jd-file-name" class="text-xs text-slate-500">${role.jdFileName ? esc(role.jdFileName) : ''}</span>
         <div class="flex-1"></div>
-        <button id="gen-criteria-btn" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-medium px-4 py-2 rounded-lg shadow-sm btn-tactile">✨ Generate criteria with AI</button>
+        <button id="gen-criteria-btn" class="bg-teal-500 hover:bg-teal-600 text-white text-sm font-medium px-4 py-2 rounded-lg shadow-sm btn-tactile">✨ Generate criteria with AI</button>
       </div>
       <div id="jd-status" class="text-xs text-slate-500 mt-2"></div>
     </div>
@@ -764,7 +786,7 @@ function paginationHtml(current, total, count){
       <button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed" data-page="${current-1}" ${current<=1?'disabled':''}>Prev</button>
       ${nums.map(n => n==='…'
         ? `<span class="px-1.5 text-xs text-slate-300">…</span>`
-        : `<button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border ${n===current ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 hover:bg-slate-50 text-slate-600'}" data-page="${n}">${n}</button>`
+        : `<button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border ${n===current ? 'bg-teal-500 border-teal-500 text-white' : 'border-slate-200 hover:bg-slate-50 text-slate-600'}" data-page="${n}">${n}</button>`
       ).join('')}
       <button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed" data-page="${current+1}" ${current>=total?'disabled':''}>Next</button>
     </div>
@@ -814,9 +836,9 @@ function summaryBarHtml(candidates){
   return `
     <div class="flex flex-wrap gap-3 mb-5">
       ${tile('Total resumes uploaded', candidates.length, 'text-slate-900', 'bg-slate-700', 'bg-slate-100 text-slate-600', ICONS.total)}
-      ${tile('Strong fit (75+)', strong, 'text-emerald-700', 'bg-emerald-600', 'bg-emerald-100 text-emerald-700', ICONS.strong)}
-      ${tile('Moderate fit (50–74)', moderate, 'text-amber-700', 'bg-amber-500', 'bg-amber-100 text-amber-700', ICONS.moderate)}
-      ${tile('Weak fit (<50)', weak, 'text-rose-700', 'bg-rose-500', 'bg-rose-100 text-rose-700', ICONS.weak)}
+      ${tile('Strong fit (75+)', strong, 'text-emerald-400', 'bg-emerald-600', 'bg-emerald-100 text-emerald-700', ICONS.strong)}
+      ${tile('Moderate fit (50–74)', moderate, 'text-amber-400', 'bg-amber-500', 'bg-amber-100 text-amber-700', ICONS.moderate)}
+      ${tile('Weak fit (<50)', weak, 'text-rose-400', 'bg-rose-500', 'bg-rose-100 text-rose-700', ICONS.weak)}
       ${tile('Shortlisted', shortlisted, 'text-slate-900', 'bg-indigo-500', 'bg-indigo-100 text-indigo-700', ICONS.shortlisted)}
       ${tile('On hold', onHold, 'text-slate-900', 'bg-amber-400', 'bg-amber-100 text-amber-700', ICONS.hold)}
       ${tile('Rejected', rejected, 'text-slate-900', 'bg-slate-400', 'bg-slate-200 text-slate-600', ICONS.rejected)}
@@ -951,11 +973,11 @@ function renderDashboard(role, candidates){
   root.innerHTML = `
     <div class="mb-5 flex items-center justify-between">
       <a href="#roles" class="text-sm text-slate-500 hover:text-slate-600">&larr; All roles</a>
-      <a href="#role/${role.id}/define" class="text-xs text-slate-500 hover:text-teal-800">Edit scorecard</a>
+      <a href="#role/${role.id}/define" class="text-xs text-slate-500 hover:text-teal-300">Edit scorecard</a>
     </div>
 
     <div class="relative overflow-hidden rounded-2xl border border-slate-200 mb-5 px-5 py-5 card-elevate"
-      style="background: radial-gradient(ellipse 60% 100% at 0% 0%, rgba(204,251,241,0.55), transparent 65%), radial-gradient(ellipse 40% 80% at 100% 100%, rgba(254,249,195,0.35), transparent 65%), #ffffff;">
+      style="background: radial-gradient(ellipse 60% 100% at 0% 0%, rgba(45,212,191,0.2), transparent 65%), radial-gradient(ellipse 40% 80% at 100% 100%, rgba(250,204,21,0.1), transparent 65%), #10141b;">
       <div class="absolute inset-0 bg-dotgrid" style="mask-image:linear-gradient(to bottom, black, transparent 90%);-webkit-mask-image:linear-gradient(to bottom, black, transparent 90%); opacity:0.4;"></div>
       <div class="relative flex items-start justify-between gap-4">
         <div class="flex items-start gap-3 text-left">
@@ -978,19 +1000,19 @@ function renderDashboard(role, candidates){
     <details class="bg-white border border-slate-200 rounded-2xl mb-5 card-elevate overflow-hidden">
       <summary class="px-5 py-3 font-medium text-sm text-slate-700 flex items-center justify-between bg-slate-50/60">
         <span class="flex items-center gap-2">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-teal-700"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-teal-300"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           Scorecard criteria
         </span><span class="text-slate-500 text-xs">click to expand</span>
       </summary>
       <div class="p-4 grid sm:grid-cols-2 gap-3 text-sm">
         <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(204,251,241,0.6),rgba(204,251,241,0.15));">
-          <span class="text-xs font-bold text-teal-800 uppercase tracking-wide">Must-have</span>
-          <div class="flex flex-wrap gap-1.5 mt-2">${(c.mustHave||[]).map(t=>`<span class="bg-white text-teal-900 text-xs px-2 py-1 rounded-full border border-teal-200 shadow-sm">${esc(t)}</span>`).join('') || '<span class="text-slate-500">—</span>'}</div></div>
+          <span class="text-xs font-bold text-teal-300 uppercase tracking-wide">Must-have</span>
+          <div class="flex flex-wrap gap-1.5 mt-2">${(c.mustHave||[]).map(t=>`<span class="bg-teal-50 text-teal-900 text-xs px-2 py-1 rounded-full border border-teal-200 shadow-sm">${esc(t)}</span>`).join('') || '<span class="text-slate-500">—</span>'}</div></div>
         <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(224,242,254,0.6),rgba(224,242,254,0.15));">
-          <span class="text-xs font-bold text-sky-800 uppercase tracking-wide">Good-to-have</span>
-          <div class="flex flex-wrap gap-1.5 mt-2">${(c.goodToHave||[]).map(t=>`<span class="bg-white text-sky-900 text-xs px-2 py-1 rounded-full border border-sky-200 shadow-sm">${esc(t)}</span>`).join('') || '<span class="text-slate-500">—</span>'}</div></div>
+          <span class="text-xs font-bold text-sky-300 uppercase tracking-wide">Good-to-have</span>
+          <div class="flex flex-wrap gap-1.5 mt-2">${(c.goodToHave||[]).map(t=>`<span class="bg-sky-50 text-sky-900 text-xs px-2 py-1 rounded-full border border-sky-200 shadow-sm">${esc(t)}</span>`).join('') || '<span class="text-slate-500">—</span>'}</div></div>
         <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(254,249,195,0.7),rgba(254,249,195,0.15));">
-          <span class="text-xs font-bold text-amber-800 uppercase tracking-wide">Experience</span>
+          <span class="text-xs font-bold text-amber-300 uppercase tracking-wide">Experience</span>
           <div class="mt-2 text-slate-700">${c.minExperience ? c.minExperience + '+ yrs' : 'Not specified'}${c.relevantExperience ? ' · ' + esc(c.relevantExperience) : ''}</div></div>
         <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(241,245,249,0.9),rgba(241,245,249,0.3));">
           <span class="text-xs font-bold text-slate-600 uppercase tracking-wide">Other filters</span>
@@ -1038,7 +1060,7 @@ function scoreRingHtml(score){
   return `
     <div class="relative w-14 h-14 shrink-0" style="filter:drop-shadow(0 2px 6px rgba(15,23,42,0.22))">
       <svg width="56" height="56" viewBox="0 0 56 56" style="transform:rotate(-90deg)">
-        <circle cx="28" cy="28" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="5"/>
+        <circle cx="28" cy="28" r="${r}" fill="none" stroke="#242b35" stroke-width="5"/>
         <circle cx="28" cy="28" r="${r}" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round"
           stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c*(1-pct)).toFixed(1)}" class="score-ring"/>
       </svg>
@@ -1059,12 +1081,12 @@ function candidateCardHtml(cand, idx, autoOpen){
       ${score==null ? `<span class="text-xs text-slate-500 px-2 py-1.5 border border-slate-200 rounded-lg shrink-0">Scoring…</span>` :
         `<div class="flex flex-col items-center gap-0.5 shrink-0">
           ${scoreRingHtml(score)}
-          <span class="text-[9px] font-semibold ${score>=75?'text-emerald-700':score>=50?'text-amber-700':'text-rose-700'}">${fitLabel(score)}</span>
+          <span class="text-[9px] font-semibold ${score>=75?'text-emerald-400':score>=50?'text-amber-400':'text-rose-400'}">${fitLabel(score)}</span>
         </div>`}
       <div class="flex-1 min-w-0">
         <div class="font-medium truncate">
           ${cand.filePath
-            ? `<a href="${esc(resumeLinkUrl(cand))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open resume" class="text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-teal-800 hover:decoration-teal-600">${esc(cand.candidateName || cand.fileName || 'Candidate')}</a>`
+            ? `<a href="${esc(resumeLinkUrl(cand))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open resume" class="text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-teal-300 hover:decoration-teal-500">${esc(cand.candidateName || cand.fileName || 'Candidate')}</a>`
             : `<span class="text-slate-900">${esc(cand.candidateName || cand.fileName || 'Candidate')}</span>`}
         </div>
       </div>
@@ -1075,7 +1097,7 @@ function candidateCardHtml(cand, idx, autoOpen){
     </summary>
     <div class="px-5 pb-5 border-t border-slate-100 pt-4 grid md:grid-cols-2 gap-4">
       <div class="rounded-xl p-4" style="background:linear-gradient(160deg,rgba(209,250,229,0.55),rgba(209,250,229,0.1));">
-        <h4 class="text-xs font-bold text-emerald-800 uppercase mb-2 flex items-center gap-1.5">
+        <h4 class="text-xs font-bold text-emerald-300 uppercase mb-2 flex items-center gap-1.5">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           Why this is a fit
         </h4>
@@ -1084,7 +1106,7 @@ function candidateCardHtml(cand, idx, autoOpen){
         </ul>
       </div>
       <div class="rounded-xl p-4" style="background:linear-gradient(160deg,rgba(255,228,230,0.55),rgba(255,228,230,0.1));">
-        <h4 class="text-xs font-bold text-rose-800 uppercase mb-2 flex items-center gap-1.5">
+        <h4 class="text-xs font-bold text-rose-300 uppercase mb-2 flex items-center gap-1.5">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           Gaps / concerns
         </h4>
