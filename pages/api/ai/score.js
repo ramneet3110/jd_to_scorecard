@@ -1,4 +1,4 @@
-import { askClaudeJSON } from '../../../lib/anthropic';
+import { askAIJSON } from '../../../lib/ai';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -30,7 +30,7 @@ Return ONLY strict JSON (no markdown, no commentary) in exactly this shape:
 Rules: candidateName = the candidate's name if findable in the resume, else "Candidate". score = 0-100 overall relevancy against the scorecard. matched = must-have/good-to-have items clearly present in the resume. missing = must-have/good-to-have items not found. fitBullets = up to 6 short, specific bullet points on what makes this candidate a good fit, each citing concrete evidence from the resume. gapBullets = up to 6 short, specific bullet points on gaps or concerns. Keep every bullet to one line.`;
 
   try {
-    const result = await askClaudeJSON(prompt);
+    const result = await askAIJSON(prompt);
     return res.status(200).json(result);
   } catch (err) {
     return res.status(502).json({ error: err.message || 'AI scoring failed' });

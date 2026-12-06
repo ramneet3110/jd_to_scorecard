@@ -1,4 +1,4 @@
-import { askClaudeJSON } from '../../../lib/anthropic';
+import { askAIJSON } from '../../../lib/ai';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -26,7 +26,7 @@ Return ONLY strict JSON (no markdown, no commentary) in exactly this shape:
 Rules: mustHave = non-negotiable skills/qualifications. goodToHave = nice-to-have skills. minExperience = minimum years of experience as a number if stated or clearly implied, else null. relevantExperience = one short sentence on what kind of experience matters most (e.g. "B2B SaaS sales experience preferred"). filters.geography = any location requirement as plain text, empty string if none. filters.peopleManagement = true only if managing people is required. filters.education = degree/education requirement as plain text, empty string if none.`;
 
   try {
-    const result = await askClaudeJSON(prompt);
+    const result = await askAIJSON(prompt);
     return res.status(200).json(result);
   } catch (err) {
     return res.status(502).json({ error: err.message || 'AI generation failed' });
