@@ -43,6 +43,7 @@
 <body class="text-slate-800 min-h-screen" style="background: radial-gradient(ellipse 70% 45% at 50% -8%, rgba(204,251,241,0.55), transparent 60%), radial-gradient(ellipse 45% 35% at 100% 15%, rgba(254,249,195,0.35), transparent 60%), radial-gradient(rgba(15,23,42,0.045) 1px, transparent 1px) 0 0/22px 22px, #f8fafc;">
 <div id="toast-root" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
 <div id="app" class="min-h-screen"></div>
+<div id="comment-modal-root"></div>
 
 <script>
 /* ====================== CONFIG / UTIL ====================== */
@@ -730,6 +731,102 @@ function statusSelectHtml(cand){
   </select>`;
 }
 
+function commentTriggerBtnHtml(cand){
+  const count = (cand.comments||[]).length;
+  return `<button type="button" data-cand="${cand.id}" title="${count ? count + ' comment' + (count===1?'':'s') : 'Add a comment'}"
+    class="comment-trigger-btn relative p-2 rounded-lg border transition ${count ? 'border-teal-300 bg-teal-50 text-teal-700' : 'border-slate-200 text-slate-400 hover:bg-slate-50 hover:text-slate-600'}">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+    ${count ? `<span class="absolute -top-1.5 -right-1.5 bg-teal-600 text-white text-[9px] font-bold rounded-full min-w-[16px] h-4 px-0.5 flex items-center justify-center">${count}</span>` : ''}
+  </button>`;
+}
+
+let commentModalEscHandler = null;
+
+function closeCommentModal(){
+  const root = document.getElementById('comment-modal-root');
+  if (root) root.innerHTML = '';
+  if (commentModalEscHandler) { document.removeEventListener('keydown', commentModalEscHandler); commentModalEscHandler = null; }
+}
+
+function openCommentModal(role, cand, candidates){
+  const root = document.getElementById('comment-modal-root');
+  if (!root) return;
+  root.innerHTML = `
+    <div id="comment-modal-backdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[80vh] flex flex-col overflow-hidden fade-in">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+          <div>
+            <h3 class="font-semibold text-slate-900">Comments</h3>
+            <p class="text-xs text-slate-500">${esc(cand.candidateName || cand.fileName || 'Candidate')} · <span id="comment-modal-count">${(cand.comments||[]).length} comment${(cand.comments||[]).length===1?'':'s'}</span></p>
+          </div>
+          <button type="button" id="comment-modal-close" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-50">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div id="comment-modal-list" class="px-5 py-4 space-y-2 overflow-y-auto flex-1">
+          ${(cand.comments||[]).map(cm=>`
+            <div class="text-sm bg-slate-50 rounded-lg px-3 py-2">
+              <span class="font-medium text-slate-700">${esc(cm.by)}</span>
+              <span class="text-slate-500 text-xs"> · ${fmtDate(cm.at)}</span>
+              <div class="text-slate-600">${esc(cm.text)}</div>
+            </div>`).join('') || '<div class="text-sm text-slate-500" data-empty-placeholder>No comments yet.</div>'}
+        </div>
+        <div class="px-5 py-4 border-t border-slate-100 flex gap-2 shrink-0">
+          <input id="comment-modal-name" class="w-28 shrink-0 border border-slate-200 rounded-lg px-2.5 py-2 text-xs focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Your name" value="${esc(getDisplayName())}">
+          <input id="comment-modal-input" class="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Add a comment and press Enter">
+        </div>
+      </div>
+    </div>`;
+
+  const backdrop = document.getElementById('comment-modal-backdrop');
+  backdrop.addEventListener('click', e=>{ if (e.target === backdrop) closeCommentModal(); });
+  document.getElementById('comment-modal-close').addEventListener('click', closeCommentModal);
+
+  commentModalEscHandler = e=>{ if (e.key === 'Escape') closeCommentModal(); };
+  document.addEventListener('keydown', commentModalEscHandler);
+
+  const nameInp = document.getElementById('comment-modal-name');
+  nameInp.addEventListener('change', ()=> setDisplayName(nameInp.value.trim()));
+
+  const input = document.getElementById('comment-modal-input');
+  input.focus();
+  input.addEventListener('keydown', async e=>{
+    if (e.key !== 'Enter' || !input.value.trim()) return;
+    const by = nameInp.value.trim() || getDisplayName() || 'Anonymous';
+    if (nameInp.value.trim()) setDisplayName(nameInp.value.trim());
+    const text = input.value.trim();
+    cand.comments = cand.comments || [];
+    cand.comments.push({ by, text, at: nowIso() });
+    input.value = '';
+    input.disabled = true;
+    try {
+      await Store.saveCandidate(role.id, cand);
+      const listEl = document.getElementById('comment-modal-list');
+      if (listEl) {
+        const placeholder = listEl.querySelector('[data-empty-placeholder]');
+        if (placeholder) placeholder.remove();
+        listEl.insertAdjacentHTML('beforeend', `
+          <div class="text-sm bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            <span class="font-medium text-slate-700">${esc(by)}</span>
+            <span class="text-slate-500 text-xs"> · ${fmtDate(nowIso())}</span>
+            <div class="text-slate-600">${esc(text)}</div>
+          </div>`);
+        listEl.scrollTop = listEl.scrollHeight;
+      }
+      const countEl = document.getElementById('comment-modal-count');
+      if (countEl) countEl.textContent = cand.comments.length + ' comment' + (cand.comments.length===1?'':'s');
+      toast('Comment added to ' + (cand.candidateName || cand.fileName || 'candidate'), 'success');
+      if (candidates) renderDashboard(role, candidates);
+    } catch(err){
+      cand.comments.pop(); input.value = text;
+      toast(err.message || 'Could not save comment — try again', 'error');
+    } finally {
+      input.disabled = false;
+      input.focus();
+    }
+  });
+}
+
 function renderDashboard(role, candidates){
   const root = document.getElementById('dash-root');
   if (!root) return;
@@ -865,7 +962,10 @@ function candidateCardHtml(cand, idx, autoOpen){
             : `<span class="text-slate-900">${esc(cand.candidateName || cand.fileName || 'Candidate')}</span>`}
         </div>
       </div>
-      <div onclick="event.stopPropagation()">${statusSelectHtml(cand)}</div>
+      <div class="flex items-center gap-2" onclick="event.stopPropagation()">
+        ${commentTriggerBtnHtml(cand)}
+        ${statusSelectHtml(cand)}
+      </div>
     </summary>
     <div class="px-5 pb-5 border-t border-slate-100 pt-4 grid md:grid-cols-2 gap-4">
       <div class="rounded-xl p-4" style="background:linear-gradient(160deg,rgba(209,250,229,0.55),rgba(209,250,229,0.1));">
@@ -927,6 +1027,14 @@ function bindDashboard(role, candidates){
 
   document.querySelectorAll('.commenter-name').forEach(inp=>{
     inp.addEventListener('change', ()=> setDisplayName(inp.value.trim()));
+  });
+
+  document.querySelectorAll('.comment-trigger-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const cand = candidates.find(c=>c.id===btn.dataset.cand);
+      if (!cand) return;
+      openCommentModal(role, cand, candidates);
+    });
   });
 
   document.querySelectorAll('.status-select').forEach(sel=>{
