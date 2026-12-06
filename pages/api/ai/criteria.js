@@ -17,13 +17,14 @@ ${jdText.slice(0, 12000)}
 
 Return ONLY strict JSON (no markdown, no commentary) in exactly this shape:
 {
+  "roleTitle": string,
   "mustHave": string[],
   "goodToHave": string[],
   "minExperience": number or null,
   "relevantExperience": string,
   "filters": { "geography": string, "peopleManagement": boolean, "education": string }
 }
-Rules: mustHave = non-negotiable skills/qualifications. goodToHave = nice-to-have skills. minExperience = minimum years of experience as a number if stated or clearly implied, else null. relevantExperience = one short sentence on what kind of experience matters most (e.g. "B2B SaaS sales experience preferred"). filters.geography = any location requirement as plain text, empty string if none. filters.peopleManagement = true only if managing people is required. filters.education = degree/education requirement as plain text, empty string if none.`;
+Rules: roleTitle = a short, standard job title for this role (e.g. "Senior Product Designer"), inferred from the text even if not stated verbatim. mustHave = non-negotiable skills/qualifications. goodToHave = nice-to-have skills. minExperience = minimum years of experience as a number if stated or clearly implied, else null. relevantExperience = one short sentence on what kind of experience matters most (e.g. "B2B SaaS sales experience preferred"). filters.geography = any location requirement as plain text, empty string if none. filters.peopleManagement = true only if managing people is required. filters.education = degree/education requirement as plain text, empty string if none.`;
 
   try {
     const result = await askAIJSON(prompt);

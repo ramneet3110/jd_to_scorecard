@@ -6,7 +6,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'PUT') {
     const cand = req.body;
-    const { error } = await db.from('candidates').update(candidateToRow(id, cand)).eq('id', candId);
+    const { error } = await db.from('candidates').upsert(candidateToRow(id, cand), { onConflict: 'id' });
     if (error) return res.status(500).json({ error: error.message });
     return res.status(200).json(cand);
   }

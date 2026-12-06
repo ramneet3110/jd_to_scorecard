@@ -3,33 +3,51 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>JD-to-Scorecard Reviewer</title>
+<title>HireLens</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://unpkg.com/pdfjs-dist@2.16.105/build/pdf.min.js"></script>
 <script src="https://unpkg.com/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
 <style>
-  * { font-family: 'Inter', system-ui, sans-serif; }
+  * { font-family: 'Geist', 'Plus Jakarta Sans', system-ui, sans-serif; }
+  .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace; letter-spacing: -0.02em; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
   .fade-in { animation: fadeIn .25s ease-out; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .score-ring { transition: stroke-dashoffset .5s ease; }
   textarea, input[type=text], input[type=number] { outline: none; }
   .tag-chip { display:inline-flex; align-items:center; gap:4px; }
   details > summary { cursor: pointer; }
   details > summary::-webkit-details-marker { display:none; }
+  .card-elevate { box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04), 0 10px 28px -14px rgba(15,23,42,0.18); transition: box-shadow .2s ease, transform .2s ease; }
+  .card-elevate-hover:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 2px 6px rgba(15,23,42,0.06), 0 18px 38px -14px rgba(15,23,42,0.24); }
+  .bg-dotgrid { background-image: radial-gradient(rgba(15,118,110,0.16) 1px, transparent 1px); background-size: 20px 20px; }
+  .bg-dotgrid-soft { background-image: radial-gradient(rgba(15,23,42,0.06) 1px, transparent 1px); background-size: 22px 22px; }
+  .sheen { position: relative; }
+  .sheen::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,0.55) 50%, transparent 60%);
+    background-size: 220% 220%; background-position: 120% 0%;
+    transition: background-position .7s ease, opacity .25s ease;
+  }
+  .sheen:hover::after { opacity: 1; background-position: -20% 0%; }
+  .btn-tactile { transition: transform .15s ease, box-shadow .15s ease; }
+  .btn-tactile:hover { transform: translateY(-1px) scale(1.015); }
+  .btn-tactile:active { transform: translateY(0) scale(0.98); }
 </style>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
+<body class="text-slate-800 min-h-screen" style="background: radial-gradient(ellipse 70% 45% at 50% -8%, rgba(204,251,241,0.55), transparent 60%), radial-gradient(ellipse 45% 35% at 100% 15%, rgba(254,249,195,0.35), transparent 60%), radial-gradient(rgba(15,23,42,0.045) 1px, transparent 1px) 0 0/22px 22px, #f8fafc;">
 <div id="toast-root" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
 <div id="app" class="min-h-screen"></div>
 
 <script>
 /* ====================== CONFIG / UTIL ====================== */
-const APP_NAME = "JD-to-Scorecard Reviewer";
+const APP_NAME = "HireLens";
+const APP_TAGLINE = "Turn a job description into a ranked, defensible shortlist.";
 const NAME_KEY = "jd2sc_display_name";
 
 function esc(s){
@@ -58,6 +76,37 @@ function toast(msg, kind){
   root.appendChild(el);
   setTimeout(()=>{ el.style.transition='opacity .3s'; el.style.opacity='0'; setTimeout(()=>el.remove(),300); }, 3800);
 }
+function confirmModal(opts){
+  opts = opts || {};
+  return new Promise(resolve=>{
+    const overlay = document.createElement('div');
+    overlay.className = 'fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 fade-in';
+    overlay.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+        <h3 class="font-bold text-slate-900 text-lg mb-2">${esc(opts.title || 'Are you sure?')}</h3>
+        <p class="text-sm text-slate-600 mb-5">${esc(opts.message || '')}</p>
+        <div class="flex justify-end gap-2">
+          <button id="confirm-modal-cancel" class="text-sm font-medium px-4 py-2 rounded-full border border-slate-200 hover:bg-slate-50">Cancel</button>
+          <button id="confirm-modal-ok" class="text-sm font-semibold px-4 py-2 rounded-full ${opts.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-teal-800 hover:bg-teal-900'} text-white shadow-sm">${esc(opts.confirmLabel || 'Confirm')}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const cleanup = (val)=>{ overlay.remove(); resolve(val); };
+    overlay.addEventListener('click', e=>{ if (e.target === overlay) cleanup(false); });
+    overlay.querySelector('#confirm-modal-cancel').addEventListener('click', ()=>cleanup(false));
+    overlay.querySelector('#confirm-modal-ok').addEventListener('click', ()=>cleanup(true));
+  });
+}
+function deriveRoleTitle(role){
+  if (role.title && role.title !== 'New role') return role.title;
+  if (role.department) return role.department + ' hire';
+  return 'New role';
+}
+function stepBadge(n){
+  return `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full text-white text-xs font-bold shrink-0 shadow-sm" style="background:linear-gradient(145deg,#0f766e,#134e4a)">${n}</span>`;
+}
+
+/* ====================== API + STORE (Supabase via our API routes) ====================== */
 async function api(path, opts){
   const res = await fetch('/api' + path, {
     method: (opts && opts.method) || 'GET',
@@ -72,15 +121,6 @@ async function api(path, opts){
   return res.status === 204 ? null : res.json();
 }
 
-/* ====================== AI CALLS (server-side Anthropic key) ====================== */
-async function suggestCriteriaFromJD(jdText){
-  return await api('/ai/criteria', { method: 'POST', body: { jdText } });
-}
-async function scoreResumeAgainstCriteria(resumeText, criteria){
-  return await api('/ai/score', { method: 'POST', body: { resumeText, criteria } });
-}
-
-/* ====================== STORE (Supabase via our API routes) ====================== */
 const POLL_MS = 4000;
 
 const Store = {
@@ -92,7 +132,7 @@ const Store = {
     const t = setInterval(tick, POLL_MS);
     return ()=>{ stopped = true; clearInterval(t); };
   },
-  async getRole(id){ return api('/roles/' + id); },
+  async getRole(id){ try { return await api('/roles/' + id); } catch(e){ return null; } },
   async saveRole(role){
     try { await api('/roles/' + role.id, { method: 'PUT', body: role }); }
     catch(e){ await api('/roles', { method: 'POST', body: role }); }
@@ -105,10 +145,10 @@ const Store = {
     const t = setInterval(tick, POLL_MS);
     return ()=>{ stopped = true; clearInterval(t); };
   },
-  async saveCandidate(roleId, cand, isNew){
-    if (isNew) await api('/roles/' + roleId + '/candidates', { method: 'POST', body: cand });
-    else await api('/roles/' + roleId + '/candidates/' + cand.id, { method: 'PUT', body: cand });
-  }
+  async saveCandidate(roleId, cand){
+    await api('/roles/' + roleId + '/candidates/' + cand.id, { method: 'PUT', body: cand });
+  },
+  async deleteRole(id){ await api('/roles/' + id, { method: 'DELETE' }); }
 };
 
 /* ====================== FILE TEXT EXTRACTION ====================== */
@@ -142,6 +182,15 @@ async function extractTextFromFile(file){
   throw new Error("Unsupported file type. Please upload a PDF, DOCX, or TXT file.");
 }
 
+/* ====================== AI PROMPTS ====================== */
+async function suggestCriteriaFromJD(jdText){
+  return await api('/ai/criteria', { method: 'POST', body: { jdText } });
+}
+
+async function scoreResumeAgainstCriteria(resumeText, criteria){
+  return await api('/ai/score', { method: 'POST', body: { resumeText, criteria } });
+}
+
 /* ====================== ROUTER ====================== */
 function currentRoute(){
   const h = (location.hash || '#roles').slice(1);
@@ -151,40 +200,40 @@ function currentRoute(){
 window.addEventListener('hashchange', render);
 
 /* ====================== RENDER: SHELL ====================== */
-function shell(innerHtml){
-  const name = getDisplayName();
+function shell(innerHtml, opts){
+  opts = opts || {};
   return `
   <div class="min-h-screen flex flex-col">
-    <header class="border-b border-slate-200 bg-white sticky top-0 z-30">
+    <header class="border-b border-slate-200 bg-white/90 backdrop-blur sticky top-0 z-30 shadow-sm">
       <div class="max-w-6xl mx-auto px-5 py-3 flex items-center justify-between gap-4">
         <a href="#roles" class="flex items-center gap-2.5 group">
-          <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-sm shadow-sm">JS</div>
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-teal-700 to-teal-900 flex items-center justify-center text-white shadow-[0_2px_6px_rgba(13,84,77,0.4)] group-hover:scale-105 group-hover:shadow-[0_3px_10px_rgba(13,84,77,0.5)] transition-transform">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="white" stroke-width="2"/>
+              <circle cx="12" cy="12" r="3" fill="white"/>
+              <path d="M12 1.5V4.5M12 19.5V22.5M1.5 12H4.5M19.5 12H22.5" stroke="white" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
           <div class="leading-tight">
-            <div class="font-semibold text-slate-900 text-[15px]">${APP_NAME}</div>
-            <div class="text-[11px] text-slate-400 -mt-0.5">One dashboard · recruiters &amp; hiring managers</div>
+            <div class="font-bold text-slate-900 text-[15px] tracking-tight">${APP_NAME}</div>
+            <div class="text-[11px] text-slate-500 -mt-0.5">${APP_TAGLINE}</div>
           </div>
         </a>
-        <div class="flex items-center gap-3">
-          <input id="display-name-input" type="text" value="${esc(name)}" placeholder="Your name"
-            class="text-sm border border-slate-200 rounded-lg px-3 py-1.5 w-36 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
-        </div>
       </div>
     </header>
     <main class="flex-1 max-w-6xl w-full mx-auto px-5 py-7">${innerHtml}</main>
-    <footer class="text-center text-xs text-slate-400 py-6">${APP_NAME} — internal tool</footer>
+    <footer class="text-center text-xs text-slate-500 py-6">© ${new Date().getFullYear()} ${APP_NAME} · Built for teams who hire with confidence</footer>
   </div>`;
 }
 
 function bindShell(){
-  const nameInput = document.getElementById('display-name-input');
-  if (nameInput) nameInput.addEventListener('change', e=> setDisplayName(e.target.value.trim()));
 }
 
 /* ====================== RENDER: ROLES LIST ====================== */
 let unsubRoles = null;
 function viewRolesList(){
   if (unsubRoles) { unsubRoles(); unsubRoles = null; }
-  document.getElementById('app').innerHTML = shell(`<div id="roles-root" class="fade-in"><div class="text-center text-slate-400 py-16">Loading roles…</div></div>`);
+  document.getElementById('app').innerHTML = shell(`<div id="roles-root" class="fade-in"><div class="text-center text-slate-500 py-16">Loading roles…</div></div>`);
   bindShell();
   unsubRoles = Store.watchRoles(renderRolesInto);
 }
@@ -199,29 +248,44 @@ async function renderRolesInto(roles){
   if (!root) return;
   roles = roles || [];
   const counts = {};
-  await Promise.all(roles.map(async r=>{ counts[r.id] = (await Store.listCandidates(r.id)).length; }));
+  for (const r of roles) { counts[r.id] = (await Store.listCandidates(r.id)).length; }
   root.innerHTML = `
-    <div class="flex items-center justify-between mb-6">
-      <div>
-        <h1 class="text-2xl font-bold text-slate-900">Roles</h1>
-        <p class="text-sm text-slate-500 mt-0.5">Define a role once, score every resume the same way.</p>
+    <div class="relative overflow-hidden rounded-2xl border border-slate-200 mb-6 px-6 py-8 card-elevate"
+      style="background:
+        radial-gradient(ellipse 60% 80% at 15% 20%, rgba(204,251,241,0.7), transparent 60%),
+        radial-gradient(ellipse 50% 70% at 85% 0%, rgba(254,249,195,0.6), transparent 60%),
+        radial-gradient(ellipse 50% 70% at 100% 100%, rgba(224,242,254,0.6), transparent 60%),
+        #ffffff;">
+      <div class="absolute inset-0 bg-dotgrid" style="mask-image:linear-gradient(to bottom, black, transparent 85%);-webkit-mask-image:linear-gradient(to bottom, black, transparent 85%); opacity:0.5;"></div>
+      <div class="relative flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <div class="text-xs font-bold tracking-widest text-teal-800 uppercase mb-1">Hiring Scorecards</div>
+          <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Roles</h1>
+          <p class="text-sm text-slate-600 mt-1">Define a role once, score every resume the same way — instantly.</p>
+        </div>
+        <button id="new-role-btn" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
       </div>
-      <button id="new-role-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg shadow-sm">+ New Role</button>
     </div>
     ${roles.length === 0 ? `
       <div class="border-2 border-dashed border-slate-200 rounded-2xl py-16 text-center">
-        <p class="text-slate-500 mb-4">No roles yet. Create one from a job description to get started.</p>
-        <button id="new-role-btn-2" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg shadow-sm">+ New Role</button>
+        <p class="text-slate-600 mb-4">Nothing here yet — paste in a job description and watch a scorecard build itself in seconds.</p>
+        <button id="new-role-btn-2" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
       </div>` : `
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         ${roles.map(r=>`
-          <a href="#role/${r.id}" class="block bg-white border border-slate-200 rounded-xl p-5 hover:border-indigo-300 hover:shadow-md transition shadow-sm">
+          <a href="#role/${r.id}" class="relative block bg-white border border-slate-200 rounded-2xl p-5 pt-6 hover:border-teal-300 hover:-translate-y-0.5 transition card-elevate card-elevate-hover sheen overflow-hidden">
+            <div class="absolute top-0 left-0 right-0 h-1.5 ${r.status==='approved' ? 'bg-gradient-to-r from-emerald-400 to-teal-700' : 'bg-gradient-to-r from-amber-300 to-amber-500'}"></div>
             <div class="flex items-start justify-between mb-2 gap-2">
-              <h3 class="font-semibold text-slate-900 pr-2 line-clamp-2">${esc(r.title || 'Untitled role')}</h3>
-              ${statusBadge(r.status)}
+              <h3 class="font-semibold text-slate-900 pr-2 line-clamp-2">${esc(deriveRoleTitle(r))}</h3>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${statusBadge(r.status)}
+                <button type="button" data-role-id="${r.id}" data-role-title="${esc(deriveRoleTitle(r))}" class="delete-role-btn text-slate-300 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition" title="Delete role">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+                </button>
+              </div>
             </div>
-            <div class="text-xs text-slate-500 space-y-1">
-              <div>${[r.department, r.location].filter(Boolean).map(esc).join(' · ') || 'No department/location set'}</div>
+            <div class="text-xs text-slate-600 space-y-1">
+              <div>${[r.department, r.criteria && r.criteria.filters && r.criteria.filters.geography].filter(Boolean).map(esc).join(' · ') || 'No department set'}</div>
               <div>${r.hiringManager ? 'HM: ' + esc(r.hiringManager) : ''}</div>
               <div>${counts[r.id]||0} candidate${(counts[r.id]||0)===1?'':'s'} scored · Created ${fmtDate(r.createdAt)}</div>
             </div>
@@ -231,6 +295,19 @@ async function renderRolesInto(roles){
   `;
   const b1 = document.getElementById('new-role-btn'); if(b1) b1.onclick = createNewRole;
   const b2 = document.getElementById('new-role-btn-2'); if(b2) b2.onclick = createNewRole;
+  document.querySelectorAll('.delete-role-btn').forEach(btn=>{
+    btn.addEventListener('click', async e=>{
+      e.preventDefault(); e.stopPropagation();
+      const ok = await confirmModal({
+        title: 'Delete this role?',
+        message: `"${btn.dataset.roleTitle}" and every resume scored against it will be permanently removed. This can't be undone — useful for clearing out test roles.`,
+        confirmLabel: 'Delete role', danger: true
+      });
+      if (!ok) return;
+      await Store.deleteRole(btn.dataset.roleId);
+      toast('Role deleted', 'success');
+    });
+  });
 }
 
 async function createNewRole(){
@@ -242,7 +319,7 @@ async function createNewRole(){
     criteria: { mustHave: [], goodToHave: [], minExperience: null, relevantExperience: '', filters: { geography:'', peopleManagement:false, education:'' } },
     approvedBy: '', approvedAt: ''
   };
-  await api('/roles', { method: 'POST', body: role });
+  await Store.saveRole(role);
   location.hash = '#role/' + id + '/define';
 }
 
@@ -254,18 +331,17 @@ function tagListEditorHtml(fieldId, items){
   return `
     <div id="${fieldId}-chips" class="flex flex-wrap gap-1.5 mb-2">
       ${items.map((t,i)=>`<span class="tag-chip bg-slate-100 border border-slate-200 text-slate-700 text-xs px-2 py-1 rounded-full">${esc(t)}
-        <button type="button" data-field="${fieldId}" data-idx="${i}" class="remove-tag text-slate-400 hover:text-rose-500 leading-none">&times;</button></span>`).join('')}
+        <button type="button" data-field="${fieldId}" data-idx="${i}" class="remove-tag text-slate-500 hover:text-rose-500 leading-none">&times;</button></span>`).join('')}
     </div>
-    <input type="text" data-field="${fieldId}" class="tag-input w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" placeholder="Type a skill and press Enter">
+    <input type="text" data-field="${fieldId}" class="tag-input w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Type a skill and press Enter">
   `;
 }
 
 async function viewDefineRole(roleId){
-  document.getElementById('app').innerHTML = shell(`<div id="define-root" class="fade-in text-center text-slate-400 py-16">Loading…</div>`);
+  document.getElementById('app').innerHTML = shell(`<div id="define-root" class="fade-in text-center text-slate-500 py-16">Loading…</div>`);
   bindShell();
-  let role;
-  try { role = await Store.getRole(roleId); }
-  catch(e){ document.getElementById('define-root').innerHTML = `<p class="text-slate-500">Role not found.</p>`; return; }
+  const role = await Store.getRole(roleId);
+  if (!role) { document.getElementById('define-root').innerHTML = `<p class="text-slate-600">Role not found.</p>`; return; }
   currentRoleCache = JSON.parse(JSON.stringify(role));
   renderDefineForm();
 }
@@ -276,85 +352,78 @@ function renderDefineForm(){
   const root = document.getElementById('define-root');
   root.innerHTML = `
     <div class="mb-5">
-      <a href="#roles" class="text-sm text-slate-400 hover:text-slate-600">&larr; All roles</a>
+      <a href="#roles" class="text-sm text-slate-500 hover:text-slate-600">&larr; All roles</a>
     </div>
     <div class="flex items-center justify-between mb-6 gap-4">
-      <h1 class="text-xl font-bold text-slate-900">${esc(role.title || 'Untitled role')}</h1>
-      ${statusBadge(role.status)}
+      <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">${esc(deriveRoleTitle(role))}</h1>
+      <div class="flex items-center gap-3">
+        ${statusBadge(role.status)}
+        <button id="delete-role-btn" type="button" class="text-xs font-medium text-slate-500 hover:text-rose-600">Delete role</button>
+      </div>
     </div>
 
-    <div class="bg-white border border-slate-200 rounded-xl p-5 mb-5 shadow-sm">
-      <h2 class="font-semibold text-slate-900 mb-3">1. Role details</h2>
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 mb-5 card-elevate card-elevate-hover transition">
+      <h2 class="font-semibold text-slate-900 mb-3 flex items-center gap-2.5">${stepBadge(1)}Role details</h2>
       <div class="grid md:grid-cols-2 gap-4">
         <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Role title</label>
-          <input id="role-title" type="text" value="${esc(role.title)}" placeholder="e.g. Senior Product Designer"
-            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
-        </div>
-        <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Department / team</label>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Department / team</label>
           <input id="role-department" type="text" value="${esc(role.department)}" placeholder="e.g. Design"
-            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
         </div>
         <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Location</label>
-          <input id="role-location" type="text" value="${esc(role.location)}" placeholder="e.g. Bengaluru / Remote"
-            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
-        </div>
-        <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Hiring manager</label>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Hiring manager</label>
           <input id="role-hiringManager" type="text" value="${esc(role.hiringManager)}" placeholder="e.g. Priya Sharma"
-            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
         </div>
       </div>
     </div>
 
-    <div class="bg-white border border-slate-200 rounded-xl p-5 mb-5 shadow-sm">
-      <h2 class="font-semibold text-slate-900 mb-1">2. Job description or skills needed</h2>
-      <p class="text-xs text-slate-500 mb-3">Paste rough notes or a full JD, or upload a document (PDF / DOC / DOCX).</p>
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 mb-5 card-elevate card-elevate-hover transition">
+      <h2 class="font-semibold text-slate-900 mb-1 flex items-center gap-2.5">${stepBadge(2)}Job description or skills needed</h2>
+      <p class="text-xs text-slate-600 mb-3">Paste rough notes or a full JD, or upload a document (PDF / DOC / DOCX).</p>
       <textarea id="jd-text" rows="6" placeholder="Paste JD or bullet notes here…"
-        class="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm mb-3 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">${esc(role.jdText)}</textarea>
+        class="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm mb-3 focus:border-teal-600 focus:ring-2 focus:ring-teal-100">${esc(role.jdText)}</textarea>
       <div class="flex flex-wrap items-center gap-3">
         <label class="text-sm border border-slate-200 hover:bg-slate-50 px-3 py-2 rounded-lg cursor-pointer font-medium text-slate-600">
           Upload file (PDF / DOCX)
           <input id="jd-file-input" type="file" accept=".pdf,.docx,.doc,.txt" class="hidden">
         </label>
-        <span id="jd-file-name" class="text-xs text-slate-400">${role.jdFileName ? esc(role.jdFileName) : ''}</span>
+        <span id="jd-file-name" class="text-xs text-slate-500">${role.jdFileName ? esc(role.jdFileName) : ''}</span>
         <div class="flex-1"></div>
-        <button id="gen-criteria-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg shadow-sm">✨ Generate criteria with AI</button>
+        <button id="gen-criteria-btn" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-medium px-4 py-2 rounded-lg shadow-sm btn-tactile">✨ Generate criteria with AI</button>
       </div>
-      <div id="jd-status" class="text-xs text-slate-400 mt-2"></div>
+      <div id="jd-status" class="text-xs text-slate-500 mt-2"></div>
     </div>
 
-    <div class="bg-white border border-slate-200 rounded-xl p-5 mb-5 shadow-sm">
-      <h2 class="font-semibold text-slate-900 mb-3">3. Scorecard criteria</h2>
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 mb-5 card-elevate card-elevate-hover transition">
+      <h2 class="font-semibold text-slate-900 mb-3 flex items-center gap-2.5">${stepBadge(3)}Scorecard criteria</h2>
       <div class="grid md:grid-cols-2 gap-5">
         <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Must-have skills</label>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Must-have skills</label>
           <div class="mt-1.5">${tagListEditorHtml('mustHave', c.mustHave)}</div>
         </div>
         <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Good-to-have skills</label>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Good-to-have skills</label>
           <div class="mt-1.5">${tagListEditorHtml('goodToHave', c.goodToHave)}</div>
         </div>
         <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Minimum years of experience</label>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Minimum years of experience</label>
           <input id="minExperience" type="number" min="0" value="${c.minExperience ?? ''}" placeholder="e.g. 3"
-            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
         </div>
         <div>
-          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Relevant experience (optional)</label>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Relevant experience (optional)</label>
           <input id="relevantExperience" type="text" value="${esc(c.relevantExperience)}" placeholder="e.g. B2B SaaS sales experience"
-            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+            class="mt-1.5 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
         </div>
       </div>
       <div class="mt-5 pt-5 border-t border-slate-100">
-        <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Other filters (optional)</label>
+        <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Other filters (optional)</label>
         <div class="grid md:grid-cols-3 gap-3 mt-1.5">
           <input id="filterGeography" type="text" value="${esc(c.filters.geography)}" placeholder="Geography (e.g. Bengaluru / Remote-India)"
-            class="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+            class="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
           <input id="filterEducation" type="text" value="${esc(c.filters.education)}" placeholder="Education (e.g. B.Tech preferred)"
-            class="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+            class="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
           <label class="flex items-center gap-2 text-sm text-slate-600 border border-slate-200 rounded-lg px-3 py-2">
             <input id="filterPeopleMgmt" type="checkbox" ${c.filters.peopleManagement ? 'checked':''} class="rounded border-slate-300">
             People management required
@@ -363,15 +432,22 @@ function renderDefineForm(){
       </div>
     </div>
 
-    <div class="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-      <div class="text-xs text-slate-500">
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 card-elevate">
+      <div class="text-xs text-slate-600 mb-3">
         ${role.status === 'approved'
-          ? `Approved by <span class="font-medium text-slate-700">${esc(role.approvedBy)}</span> on ${fmtDate(role.approvedAt)}. Editing criteria below will require re-approval.`
+          ? `Approved by <span class="font-medium text-slate-700">${esc(role.approvedBy)}</span> on ${fmtDate(role.approvedAt)}. Editing criteria below and re-approving will update this.`
           : `Approval is required (by a Hiring Manager or Recruiter) before resumes can be scored against this scorecard.`}
       </div>
-      <div class="flex gap-2 shrink-0">
-        <button id="save-draft-btn" class="text-sm font-medium px-4 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50">Save draft</button>
-        <button id="approve-btn" class="text-sm font-medium px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">${role.status==='approved' ? 'Re-approve' : 'Approve scorecard'}</button>
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Your name <span class="font-normal normal-case text-slate-500">(recorded as approver)</span></label>
+          <input id="approver-name" type="text" value="${esc(getDisplayName())}" placeholder="e.g. Priya Sharma"
+            class="mt-1.5 w-56 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button id="save-draft-btn" class="text-sm font-medium px-4 py-2.5 rounded-full border border-slate-200 hover:bg-slate-50">Save draft</button>
+          <button id="approve-btn" class="text-sm font-semibold px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm btn-tactile">${role.status==='approved' ? 'Re-approve' : 'Approve scorecard'}</button>
+        </div>
       </div>
     </div>
   `;
@@ -396,8 +472,19 @@ function collectCriteriaFromForm(){
 function bindDefineForm(){
   const role = currentRoleCache;
 
-  document.getElementById('role-title').addEventListener('change', e=>{ role.title = e.target.value.trim() || 'Untitled role'; });
   document.getElementById('jd-text').addEventListener('change', e=>{ role.jdText = e.target.value; });
+
+  document.getElementById('delete-role-btn').addEventListener('click', async ()=>{
+    const ok = await confirmModal({
+      title: 'Delete this role?',
+      message: `"${deriveRoleTitle(role)}" and every resume scored against it will be permanently removed. This can't be undone — useful for clearing out test roles.`,
+      confirmLabel: 'Delete role', danger: true
+    });
+    if (!ok) return;
+    await Store.deleteRole(role.id);
+    toast('Role deleted', 'success');
+    location.hash = '#roles';
+  });
 
   document.getElementById('jd-file-input').addEventListener('change', async e=>{
     const file = e.target.files[0]; if (!file) return;
@@ -413,10 +500,9 @@ function bindDefineForm(){
   });
 
   function syncPlainFieldsIntoRole(){
-    role.title = document.getElementById('role-title').value.trim() || role.title;
     role.department = document.getElementById('role-department').value.trim();
-    role.location = document.getElementById('role-location').value.trim();
     role.hiringManager = document.getElementById('role-hiringManager').value.trim();
+    role.title = deriveRoleTitle(role);
     role.jdText = document.getElementById('jd-text').value;
     const c2 = collectCriteriaFromForm();
     role.criteria.minExperience = c2.minExperience;
@@ -450,6 +536,7 @@ function bindDefineForm(){
     btn.disabled = true; btn.textContent = 'Generating…'; statusEl.textContent = '';
     try {
       const suggested = await suggestCriteriaFromJD(jdText);
+      if (suggested.roleTitle && suggested.roleTitle.trim()) role.title = suggested.roleTitle.trim();
       role.criteria = {
         mustHave: Array.isArray(suggested.mustHave) ? suggested.mustHave : [],
         goodToHave: Array.isArray(suggested.goodToHave) ? suggested.goodToHave : [],
@@ -477,8 +564,9 @@ function bindDefineForm(){
   });
 
   document.getElementById('approve-btn').addEventListener('click', async ()=>{
-    const name = getDisplayName();
-    if (!name) { toast('Enter your name in the top-right field first', 'error'); return; }
+    const name = document.getElementById('approver-name').value.trim();
+    if (!name) { toast('Enter your name next to the Approve button first', 'error'); return; }
+    setDisplayName(name);
     syncPlainFieldsIntoRole();
     role.criteria = collectCriteriaFromForm();
     role.status = 'approved';
@@ -492,16 +580,48 @@ function bindDefineForm(){
 
 /* ====================== RENDER: ROLE DASHBOARD (upload + score + rank) ====================== */
 let unsubCandidates = null;
+let roleDashCache = null;
+const CANDIDATES_PAGE_SIZE = 10;
+let candidatesPage = 1;
 
 async function viewRoleDashboard(roleId){
   if (unsubCandidates) { unsubCandidates(); unsubCandidates = null; }
-  document.getElementById('app').innerHTML = shell(`<div id="dash-root" class="fade-in text-center text-slate-400 py-16">Loading…</div>`);
+  candidatesPage = 1;
+  document.getElementById('app').innerHTML = shell(`<div id="dash-root" class="fade-in text-center text-slate-500 py-16">Loading…</div>`);
   bindShell();
-  let role;
-  try { role = await Store.getRole(roleId); }
-  catch(e){ document.getElementById('dash-root').innerHTML = `<p class="text-slate-500">Role not found.</p>`; return; }
+  const role = await Store.getRole(roleId);
+  if (!role) { document.getElementById('dash-root').innerHTML = `<p class="text-slate-600">Role not found.</p>`; return; }
   if (role.status !== 'approved') { location.hash = '#role/' + roleId + '/define'; return; }
+  roleDashCache = role;
   unsubCandidates = Store.watchCandidates(roleId, cands=> renderDashboard(role, cands));
+}
+
+function pageNumbers(current, total){
+  const pages = [];
+  const addRange = (a,b)=>{ for(let i=a;i<=b;i++) pages.push(i); };
+  if (total <= 7) { addRange(1, total); return pages; }
+  pages.push(1);
+  if (current > 3) pages.push('…');
+  addRange(Math.max(2, current-1), Math.min(total-1, current+1));
+  if (current < total-2) pages.push('…');
+  pages.push(total);
+  return pages;
+}
+
+function paginationHtml(current, total, count){
+  const nums = pageNumbers(current, total);
+  return `
+  <div class="flex items-center justify-between mt-4 pt-4 border-t border-slate-100 flex-wrap gap-3">
+    <span class="text-xs text-slate-500">Page ${current} of ${total} · ${count} candidates</span>
+    <div class="flex items-center gap-1 flex-wrap">
+      <button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed" data-page="${current-1}" ${current<=1?'disabled':''}>Prev</button>
+      ${nums.map(n => n==='…'
+        ? `<span class="px-1.5 text-xs text-slate-300">…</span>`
+        : `<button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border ${n===current ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 hover:bg-slate-50 text-slate-600'}" data-page="${n}">${n}</button>`
+      ).join('')}
+      <button class="page-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed" data-page="${current+1}" ${current>=total?'disabled':''}>Next</button>
+    </div>
+  </div>`;
 }
 
 function scoreColor(score){
@@ -515,13 +635,54 @@ function fitLabel(score){
   return 'Weak fit';
 }
 
+function summaryBarHtml(candidates){
+  const scored = candidates.filter(c=> typeof c.score === 'number');
+  if (!scored.length) return '';
+  const strong = scored.filter(c=>c.score>=75).length;
+  const moderate = scored.filter(c=>c.score>=50 && c.score<75).length;
+  const weak = scored.filter(c=>c.score<50).length;
+  const shortlisted = candidates.filter(c=>c.status==='Shortlist').length;
+  const onHold = candidates.filter(c=>c.status==='Hold').length;
+  const rejected = candidates.filter(c=>c.status==='Reject').length;
+  const ICONS = {
+    total: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+    strong: '<path d="M12 2l2.5 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.5-.5z"/>',
+    moderate: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    weak: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L2.5 17a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+    shortlisted: '<path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/>',
+    hold: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
+    rejected: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>'
+  };
+  const tile = (label, value, colorClass, barClass, chipClass, icon)=> `
+    <div class="relative flex-1 min-w-[140px] bg-white border border-slate-200 rounded-2xl pl-4 pr-3 pt-3 pb-3 card-elevate card-elevate-hover hover:-translate-y-0.5 transition overflow-hidden">
+      <div class="absolute top-0 left-0 right-0 h-1 ${barClass}"></div>
+      <div class="flex items-center justify-between">
+        <div class="text-2xl font-bold font-mono-num ${colorClass}">${value}</div>
+        <div class="w-8 h-8 rounded-lg ${chipClass} flex items-center justify-center">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>
+        </div>
+      </div>
+      <div class="text-xs text-slate-600 mt-0.5">${label}</div>
+    </div>`;
+  return `
+    <div class="flex flex-wrap gap-3 mb-5">
+      ${tile('Total resumes uploaded', candidates.length, 'text-slate-900', 'bg-slate-700', 'bg-slate-100 text-slate-600', ICONS.total)}
+      ${tile('Strong fit (75+)', strong, 'text-emerald-700', 'bg-emerald-600', 'bg-emerald-100 text-emerald-700', ICONS.strong)}
+      ${tile('Moderate fit (50–74)', moderate, 'text-amber-700', 'bg-amber-500', 'bg-amber-100 text-amber-700', ICONS.moderate)}
+      ${tile('Weak fit (<50)', weak, 'text-rose-700', 'bg-rose-500', 'bg-rose-100 text-rose-700', ICONS.weak)}
+      ${tile('Shortlisted', shortlisted, 'text-slate-900', 'bg-indigo-500', 'bg-indigo-100 text-indigo-700', ICONS.shortlisted)}
+      ${tile('On hold', onHold, 'text-slate-900', 'bg-amber-400', 'bg-amber-100 text-amber-700', ICONS.hold)}
+      ${tile('Rejected', rejected, 'text-slate-900', 'bg-slate-400', 'bg-slate-200 text-slate-600', ICONS.rejected)}
+    </div>`;
+}
+
 function statusSelectHtml(cand){
   const opts = ['', 'Shortlist', 'Hold', 'Reject'];
   return `<select data-cand="${cand.id}" class="status-select text-xs font-medium border rounded-lg px-2 py-1.5
     ${cand.status==='Shortlist' ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : ''}
     ${cand.status==='Reject' ? 'bg-rose-50 border-rose-300 text-rose-700' : ''}
     ${cand.status==='Hold' ? 'bg-amber-50 border-amber-300 text-amber-700' : ''}
-    ${!cand.status ? 'bg-white border-slate-200 text-slate-500' : ''}">
+    ${!cand.status ? 'bg-white border-slate-200 text-slate-600' : ''}">
     ${opts.map(o=>`<option value="${o}" ${cand.status===o?'selected':''}>${o||'No status'}</option>`).join('')}
   </select>`;
 }
@@ -532,106 +693,168 @@ function renderDashboard(role, candidates){
   if (!root) return;
   const c = role.criteria;
 
+  const totalPages = Math.max(1, Math.ceil(candidates.length / CANDIDATES_PAGE_SIZE));
+  if (candidatesPage > totalPages) candidatesPage = totalPages;
+  if (candidatesPage < 1) candidatesPage = 1;
+  const pageStart = (candidatesPage - 1) * CANDIDATES_PAGE_SIZE;
+  const pageItems = candidates.slice(pageStart, pageStart + CANDIDATES_PAGE_SIZE);
+
   root.innerHTML = `
     <div class="mb-5 flex items-center justify-between">
-      <a href="#roles" class="text-sm text-slate-400 hover:text-slate-600">&larr; All roles</a>
-      <a href="#role/${role.id}/define" class="text-xs text-slate-400 hover:text-indigo-600">Edit scorecard</a>
+      <a href="#roles" class="text-sm text-slate-500 hover:text-slate-600">&larr; All roles</a>
+      <a href="#role/${role.id}/define" class="text-xs text-slate-500 hover:text-teal-800">Edit scorecard</a>
     </div>
 
-    <div class="flex items-start justify-between gap-4 mb-5">
-      <div>
-        <h1 class="text-2xl font-bold text-slate-900">${esc(role.title)}</h1>
-        <p class="text-xs text-slate-500 mt-1">${[role.department, role.location].filter(Boolean).map(esc).join(' · ')}</p>
-        <p class="text-xs text-slate-500 mt-0.5">${role.hiringManager ? 'HM: ' + esc(role.hiringManager) + ' · ' : ''}Approved by ${esc(role.approvedBy)} · ${fmtDate(role.approvedAt)}</p>
+    <div class="relative overflow-hidden rounded-2xl border border-slate-200 mb-5 px-5 py-5 card-elevate"
+      style="background: radial-gradient(ellipse 60% 100% at 0% 0%, rgba(204,251,241,0.55), transparent 65%), radial-gradient(ellipse 40% 80% at 100% 100%, rgba(254,249,195,0.35), transparent 65%), #ffffff;">
+      <div class="absolute inset-0 bg-dotgrid" style="mask-image:linear-gradient(to bottom, black, transparent 90%);-webkit-mask-image:linear-gradient(to bottom, black, transparent 90%); opacity:0.4;"></div>
+      <div class="relative flex items-start justify-between gap-4">
+        <div class="flex items-start gap-3 text-left">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-teal-600 to-teal-900 shrink-0 flex items-center justify-center text-white shadow-[0_4px_14px_rgba(13,84,77,0.35)]">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="M8 14h3M8 17h5"/></svg>
+          </div>
+          <div class="text-left">
+            <h1 class="text-2xl font-extrabold text-slate-900 text-left tracking-tight">${esc(deriveRoleTitle(role))}</h1>
+            <p class="text-xs text-slate-600 mt-1 text-left">${[role.department, role.criteria.filters.geography].filter(Boolean).map(esc).join(' · ')}</p>
+            <p class="text-xs text-slate-600 mt-0.5 text-left">${role.hiringManager ? 'HM: ' + esc(role.hiringManager) + ' · ' : ''}Approved by ${esc(role.approvedBy)} · ${fmtDate(role.approvedAt)}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">${statusBadge(role.status)}</div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">${statusBadge(role.status)}</div>
     </div>
 
-    <details class="bg-white border border-slate-200 rounded-xl mb-5 shadow-sm">
-      <summary class="px-5 py-3 font-medium text-sm text-slate-700 flex items-center justify-between">
-        <span>Scorecard criteria</span><span class="text-slate-400 text-xs">click to expand</span>
+    <details class="bg-white border border-slate-200 rounded-2xl mb-5 card-elevate overflow-hidden">
+      <summary class="px-5 py-3 font-medium text-sm text-slate-700 flex items-center justify-between bg-slate-50/60">
+        <span class="flex items-center gap-2">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-teal-700"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          Scorecard criteria
+        </span><span class="text-slate-500 text-xs">click to expand</span>
       </summary>
-      <div class="px-5 pb-5 pt-1 grid md:grid-cols-2 gap-4 text-sm">
-        <div><span class="text-xs font-semibold text-slate-400 uppercase">Must-have</span>
-          <div class="flex flex-wrap gap-1.5 mt-1">${(c.mustHave||[]).map(t=>`<span class="bg-slate-100 text-slate-700 text-xs px-2 py-1 rounded-full">${esc(t)}</span>`).join('') || '<span class="text-slate-400">—</span>'}</div></div>
-        <div><span class="text-xs font-semibold text-slate-400 uppercase">Good-to-have</span>
-          <div class="flex flex-wrap gap-1.5 mt-1">${(c.goodToHave||[]).map(t=>`<span class="bg-slate-100 text-slate-700 text-xs px-2 py-1 rounded-full">${esc(t)}</span>`).join('') || '<span class="text-slate-400">—</span>'}</div></div>
-        <div><span class="text-xs font-semibold text-slate-400 uppercase">Experience</span>
-          <div class="mt-1 text-slate-600">${c.minExperience ? c.minExperience + '+ yrs' : 'Not specified'}${c.relevantExperience ? ' · ' + esc(c.relevantExperience) : ''}</div></div>
-        <div><span class="text-xs font-semibold text-slate-400 uppercase">Other filters</span>
-          <div class="mt-1 text-slate-600">${[c.filters.geography, c.filters.peopleManagement?'People management required':'', c.filters.education].filter(Boolean).map(esc).join(' · ') || 'None'}</div></div>
+      <div class="p-4 grid sm:grid-cols-2 gap-3 text-sm">
+        <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(204,251,241,0.6),rgba(204,251,241,0.15));">
+          <span class="text-xs font-bold text-teal-800 uppercase tracking-wide">Must-have</span>
+          <div class="flex flex-wrap gap-1.5 mt-2">${(c.mustHave||[]).map(t=>`<span class="bg-white text-teal-900 text-xs px-2 py-1 rounded-full border border-teal-200 shadow-sm">${esc(t)}</span>`).join('') || '<span class="text-slate-500">—</span>'}</div></div>
+        <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(224,242,254,0.6),rgba(224,242,254,0.15));">
+          <span class="text-xs font-bold text-sky-800 uppercase tracking-wide">Good-to-have</span>
+          <div class="flex flex-wrap gap-1.5 mt-2">${(c.goodToHave||[]).map(t=>`<span class="bg-white text-sky-900 text-xs px-2 py-1 rounded-full border border-sky-200 shadow-sm">${esc(t)}</span>`).join('') || '<span class="text-slate-500">—</span>'}</div></div>
+        <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(254,249,195,0.7),rgba(254,249,195,0.15));">
+          <span class="text-xs font-bold text-amber-800 uppercase tracking-wide">Experience</span>
+          <div class="mt-2 text-slate-700">${c.minExperience ? c.minExperience + '+ yrs' : 'Not specified'}${c.relevantExperience ? ' · ' + esc(c.relevantExperience) : ''}</div></div>
+        <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(241,245,249,0.9),rgba(241,245,249,0.3));">
+          <span class="text-xs font-bold text-slate-600 uppercase tracking-wide">Other filters</span>
+          <div class="mt-2 text-slate-700">${[c.filters.geography, c.filters.peopleManagement?'People management required':'', c.filters.education].filter(Boolean).map(esc).join(' · ') || 'None'}</div></div>
       </div>
     </details>
 
-    <div class="bg-white border border-slate-200 rounded-xl p-5 mb-6 shadow-sm">
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 mb-6 card-elevate">
       <h2 class="font-semibold text-slate-900 mb-1">Upload resumes</h2>
-      <p class="text-xs text-slate-500 mb-3">Single resume — PDF or DOCX. For bulk upload, use a .zip file of resumes.</p>
-      <label id="drop-zone" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 hover:border-indigo-300 rounded-xl py-8 cursor-pointer text-center transition">
-        <span class="text-sm text-slate-500">Drop a resume (PDF/DOCX) or a .zip for bulk upload, or click to choose a file</span>
+      <p class="text-xs text-slate-600 mb-3">Single resume — PDF or DOCX. Got a stack to get through? Drop in a .zip and we'll do the reading.</p>
+      <label id="drop-zone" class="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50/30 rounded-xl py-9 cursor-pointer text-center transition">
+        <div class="w-11 h-11 rounded-full bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M12 4l-4 4M12 4l4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        </div>
+        <span class="text-sm text-slate-600">Drop a resume (PDF/DOCX) or a .zip for bulk upload, or click to choose a file</span>
         <input id="resume-input" type="file" accept=".pdf,.docx,.doc,.txt,.zip" multiple class="hidden">
       </label>
       <div id="upload-progress" class="mt-3 space-y-1.5"></div>
     </div>
 
+    ${summaryBarHtml(candidates)}
+
     <div class="flex items-center justify-between mb-1">
       <h2 class="font-semibold text-slate-900">${candidates.length} candidate${candidates.length===1?'':'s'}</h2>
       ${candidates.length > 0 ? `<button id="download-xlsx-btn" class="text-sm font-medium px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50">⬇ Download report (Excel)</button>` : ''}
     </div>
-    ${candidates.length > 0 ? `<p class="text-xs text-slate-400 mb-3">Each resume is scored 0–100 against the scorecard above —
+    ${candidates.length > 0 ? `<p class="text-xs text-slate-500 mb-3">Each resume is scored 0–100 against the scorecard above —
       <span class="text-emerald-700 font-medium">75+ strong fit</span> ·
       <span class="text-amber-700 font-medium">50–74 moderate fit</span> ·
       <span class="text-rose-700 font-medium">below 50 weak fit</span>.</p>` : '<div class="mb-3"></div>'}
 
     <div id="candidates-root" class="space-y-3">
-      ${candidates.length === 0 ? `<div class="text-center text-slate-400 py-10 border-2 border-dashed border-slate-200 rounded-xl">No resumes uploaded yet.</div>` :
-        candidates.map((cand, idx)=> candidateCardHtml(cand, idx, candidates.length===1)).join('')}
+      ${candidates.length === 0 ? `<div class="text-center text-slate-500 py-10 border-2 border-dashed border-slate-200 rounded-xl">No resumes uploaded yet.</div>` :
+        pageItems.map((cand, i)=> candidateCardHtml(cand, pageStart + i, candidates.length===1)).join('')}
     </div>
+    ${totalPages > 1 ? paginationHtml(candidatesPage, totalPages, candidates.length) : ''}
   `;
   bindDashboard(role, candidates);
 }
 
+function friendlyFileLabel(cand){
+  const raw = (cand.fileName || '').trim();
+  const extMatch = raw.match(/\.[a-z0-9]+$/i);
+  const ext = extMatch ? extMatch[0].toLowerCase() : '.pdf';
+  if (cand.candidateName && cand.candidateName !== 'Candidate') {
+    return cand.candidateName + "'s resume" + ext;
+  }
+  return raw || 'resume file';
+}
+function scoreRingHtml(score){
+  const r = 23, c = 2*Math.PI*r;
+  const pct = Math.max(0, Math.min(100, score)) / 100;
+  const stroke = score>=75 ? '#10b981' : score>=50 ? '#f59e0b' : '#f43f5e';
+  return `
+    <div class="relative w-14 h-14 shrink-0" style="filter:drop-shadow(0 2px 6px rgba(15,23,42,0.22))">
+      <svg width="56" height="56" viewBox="0 0 56 56" style="transform:rotate(-90deg)">
+        <circle cx="28" cy="28" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="5"/>
+        <circle cx="28" cy="28" r="${r}" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round"
+          stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c*(1-pct)).toFixed(1)}" class="score-ring"/>
+      </svg>
+      <div class="absolute inset-0 flex items-center justify-center">
+        <span class="text-sm font-bold font-mono-num text-slate-900">${score}</span>
+      </div>
+    </div>`;
+}
 function candidateCardHtml(cand, idx, autoOpen){
   const score = cand.score;
+  const accent = score==null ? 'bg-slate-200' : score>=75 ? 'bg-emerald-500' : score>=50 ? 'bg-amber-500' : 'bg-rose-500';
   return `
-  <details ${autoOpen ? 'open' : ''} class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+  <details ${autoOpen ? 'open' : ''} style="animation-delay:${Math.min(idx,12)*35}ms" class="relative bg-white border border-slate-200 rounded-2xl card-elevate card-elevate-hover transition overflow-hidden pl-1.5 fade-in">
+    <div class="absolute top-0 left-0 bottom-0 w-1.5 ${accent}"></div>
     <summary class="px-5 py-4 flex items-center gap-4">
       <span class="text-slate-300 text-xs font-medium w-5 shrink-0">#${idx+1}</span>
-      ${score==null ? `<span class="text-xs text-slate-400 px-2 py-1.5 border border-slate-200 rounded-lg shrink-0">Scoring…</span>` :
-        `<div class="flex flex-col items-center leading-none border rounded-lg px-2.5 py-1.5 shrink-0 ${scoreColor(score)}">
-          <span class="text-sm font-bold">${score}<span class="text-[10px] font-normal opacity-70">/100</span></span>
-          <span class="text-[10px] font-medium mt-0.5">${fitLabel(score)}</span>
+      ${score==null ? `<span class="text-xs text-slate-500 px-2 py-1.5 border border-slate-200 rounded-lg shrink-0">Scoring…</span>` :
+        `<div class="flex flex-col items-center gap-0.5 shrink-0">
+          ${scoreRingHtml(score)}
+          <span class="text-[9px] font-semibold ${score>=75?'text-emerald-700':score>=50?'text-amber-700':'text-rose-700'}">${fitLabel(score)}</span>
         </div>`}
       <div class="flex-1 min-w-0">
         <div class="font-medium text-slate-900 truncate">${esc(cand.candidateName || cand.fileName || 'Candidate')}</div>
-        <div class="text-xs text-slate-400 truncate">${esc(cand.fileName||'')}</div>
+        <div class="text-xs text-slate-500 truncate">${esc(friendlyFileLabel(cand))}</div>
       </div>
       <div onclick="event.stopPropagation()">${statusSelectHtml(cand)}</div>
     </summary>
-    <div class="px-5 pb-5 border-t border-slate-100 pt-4 grid md:grid-cols-2 gap-5">
-      <div>
-        <h4 class="text-xs font-semibold text-emerald-700 uppercase mb-1.5">Why this is a fit</h4>
-        <ul class="text-sm text-slate-600 space-y-1 list-disc pl-4">
-          ${(cand.fitBullets||[]).map(b=>`<li>${esc(b)}</li>`).join('') || '<li class="text-slate-400 list-none pl-0">—</li>'}
+    <div class="px-5 pb-5 border-t border-slate-100 pt-4 grid md:grid-cols-2 gap-4">
+      <div class="rounded-xl p-4" style="background:linear-gradient(160deg,rgba(209,250,229,0.55),rgba(209,250,229,0.1));">
+        <h4 class="text-xs font-bold text-emerald-800 uppercase mb-2 flex items-center gap-1.5">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          Why this is a fit
+        </h4>
+        <ul class="text-sm text-slate-700 space-y-1.5">
+          ${(cand.fitBullets||[]).map(b=>`<li class="flex gap-1.5"><span class="text-emerald-500 shrink-0">●</span><span>${esc(b)}</span></li>`).join('') || '<li class="text-slate-500">—</li>'}
         </ul>
       </div>
-      <div>
-        <h4 class="text-xs font-semibold text-rose-700 uppercase mb-1.5">Gaps / concerns</h4>
-        <ul class="text-sm text-slate-600 space-y-1 list-disc pl-4">
-          ${(cand.gapBullets||[]).map(b=>`<li>${esc(b)}</li>`).join('') || '<li class="text-slate-400 list-none pl-0">—</li>'}
+      <div class="rounded-xl p-4" style="background:linear-gradient(160deg,rgba(255,228,230,0.55),rgba(255,228,230,0.1));">
+        <h4 class="text-xs font-bold text-rose-800 uppercase mb-2 flex items-center gap-1.5">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          Gaps / concerns
+        </h4>
+        <ul class="text-sm text-slate-700 space-y-1.5">
+          ${(cand.gapBullets||[]).map(b=>`<li class="flex gap-1.5"><span class="text-rose-400 shrink-0">●</span><span>${esc(b)}</span></li>`).join('') || '<li class="text-slate-500">—</li>'}
         </ul>
       </div>
       <div class="md:col-span-2 border-t border-slate-100 pt-4">
-        <h4 class="text-xs font-semibold text-slate-400 uppercase mb-2">Comments</h4>
+        <h4 class="text-xs font-semibold text-slate-500 uppercase mb-2">Comments</h4>
         <div class="space-y-2 mb-3">
           ${(cand.comments||[]).map(cm=>`
             <div class="text-sm bg-slate-50 rounded-lg px-3 py-2">
               <span class="font-medium text-slate-700">${esc(cm.by)}</span>
-              <span class="text-slate-400 text-xs"> · ${fmtDate(cm.at)}</span>
+              <span class="text-slate-500 text-xs"> · ${fmtDate(cm.at)}</span>
               <div class="text-slate-600">${esc(cm.text)}</div>
-            </div>`).join('') || '<div class="text-sm text-slate-400">No comments yet.</div>'}
+            </div>`).join('') || '<div class="text-sm text-slate-500">No comments yet.</div>'}
         </div>
         <div class="flex gap-2">
-          <input data-cand="${cand.id}" class="comment-input flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" placeholder="Add a comment and press Enter">
+          <input data-cand="${cand.id}" class="commenter-name w-28 shrink-0 border border-slate-200 rounded-lg px-2.5 py-2 text-xs focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Your name" value="${esc(getDisplayName())}">
+          <input data-cand="${cand.id}" class="comment-input flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Add a comment and press Enter">
         </div>
       </div>
     </div>
@@ -648,14 +871,30 @@ function bindDashboard(role, candidates){
     handleResumeFiles(role, Array.from(e.dataTransfer.files));
   });
 
+  document.querySelectorAll('.page-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if (btn.disabled) return;
+      const p = Number(btn.dataset.page);
+      if (!p) return;
+      candidatesPage = p;
+      renderDashboard(role, candidates);
+    });
+  });
+
+  document.querySelectorAll('.commenter-name').forEach(inp=>{
+    inp.addEventListener('change', ()=> setDisplayName(inp.value.trim()));
+  });
+
   document.querySelectorAll('.status-select').forEach(sel=>{
     sel.addEventListener('change', async ()=>{
       const cand = candidates.find(c=>c.id===sel.dataset.cand);
       if (!cand) return;
+      const nameInp = document.querySelector(`.commenter-name[data-cand="${sel.dataset.cand}"]`);
+      const by = (nameInp && nameInp.value.trim()) || getDisplayName() || 'Anonymous';
       cand.status = sel.value || null;
-      cand.statusBy = getDisplayName() || 'Anonymous';
+      cand.statusBy = by;
       cand.statusAt = nowIso();
-      await Store.saveCandidate(role.id, cand, false);
+      await Store.saveCandidate(role.id, cand);
     });
   });
 
@@ -664,10 +903,13 @@ function bindDashboard(role, candidates){
       if (e.key !== 'Enter' || !inp.value.trim()) return;
       const cand = candidates.find(c=>c.id===inp.dataset.cand);
       if (!cand) return;
+      const nameInp = document.querySelector(`.commenter-name[data-cand="${inp.dataset.cand}"]`);
+      const by = (nameInp && nameInp.value.trim()) || getDisplayName() || 'Anonymous';
+      if (nameInp && nameInp.value.trim()) setDisplayName(nameInp.value.trim());
       cand.comments = cand.comments || [];
-      cand.comments.push({ by: getDisplayName() || 'Anonymous', text: inp.value.trim(), at: nowIso() });
+      cand.comments.push({ by, text: inp.value.trim(), at: nowIso() });
       inp.value = '';
-      await Store.saveCandidate(role.id, cand, false);
+      await Store.saveCandidate(role.id, cand);
     });
   });
 
@@ -683,7 +925,7 @@ async function expandZipFiles(files, progressRoot){
     if (!isZip) { out.push(file); continue; }
 
     const row = document.createElement('div');
-    row.className = 'text-xs text-slate-500 flex items-center gap-2';
+    row.className = 'text-xs text-slate-600 flex items-center gap-2';
     row.innerHTML = `<span class="truncate flex-1">${esc(file.name)}</span><span class="status">Unpacking zip…</span>`;
     if (progressRoot) progressRoot.appendChild(row);
     const statusSpan = row.querySelector('.status');
@@ -742,7 +984,7 @@ async function handleResumeFiles(role, files){
 
   async function processOne(file){
     const row = document.createElement('div');
-    row.className = 'text-xs text-slate-500 flex items-center gap-2';
+    row.className = 'text-xs text-slate-600 flex items-center gap-2';
     row.innerHTML = `<span class="truncate flex-1">${esc(file.name)}</span><span class="status">Reading…</span>`;
     progressRoot.appendChild(row);
     const statusSpan = row.querySelector('.status');
@@ -758,7 +1000,7 @@ async function handleResumeFiles(role, files){
         fitBullets: result.fitBullets || [], gapBullets: result.gapBullets || [],
         status: null, comments: [], createdAt: nowIso(), scoredAt: nowIso()
       };
-      await Store.saveCandidate(role.id, cand, true);
+      await Store.saveCandidate(role.id, cand);
       statusSpan.textContent = 'Done ✓';
       done++; updateSummary();
       setTimeout(()=> row.remove(), 1500);
@@ -798,12 +1040,12 @@ function downloadCandidatesXlsx(role, candidates){
   XLSX.utils.book_append_sheet(wb, ws, 'Candidates');
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   const blob = new Blob([out], { type: 'application/octet-stream' });
+  const filename = (role.title || 'candidates').replace(/[^a-z0-9]+/gi,'_') + '_report.xlsx';
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = (role.title || 'candidates').replace(/[^a-z0-9]+/gi,'_') + '_report.xlsx';
+  a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=> URL.revokeObjectURL(url), 2000);
+  URL.revokeObjectURL(url);
   toast('Download started', 'success');
 }
 

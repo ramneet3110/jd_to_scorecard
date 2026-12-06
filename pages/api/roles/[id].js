@@ -18,6 +18,14 @@ export default async function handler(req, res) {
     return res.status(200).json(role);
   }
 
-  res.setHeader('Allow', ['GET', 'PUT']);
+  if (req.method === 'DELETE') {
+    const { error: candErr } = await db.from('candidates').delete().eq('role_id', id);
+    if (candErr) return res.status(500).json({ error: candErr.message });
+    const { error: roleErr } = await db.from('roles').delete().eq('id', id);
+    if (roleErr) return res.status(500).json({ error: roleErr.message });
+    return res.status(204).end();
+  }
+
+  res.setHeader('Allow', ['GET', 'PUT', 'DELETE']);
   return res.status(405).end();
 }
