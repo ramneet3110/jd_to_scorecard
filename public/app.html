@@ -986,21 +986,6 @@ function candidateCardHtml(cand, idx, autoOpen){
           ${(cand.gapBullets||[]).map(b=>`<li class="flex gap-1.5"><span class="text-rose-400 shrink-0">●</span><span>${esc(b)}</span></li>`).join('') || '<li class="text-slate-500">—</li>'}
         </ul>
       </div>
-      <div class="md:col-span-2 border-t border-slate-100 pt-4">
-        <h4 class="text-xs font-semibold text-slate-500 uppercase mb-2">Comments</h4>
-        <div class="space-y-2 mb-3">
-          ${(cand.comments||[]).map(cm=>`
-            <div class="text-sm bg-slate-50 rounded-lg px-3 py-2">
-              <span class="font-medium text-slate-700">${esc(cm.by)}</span>
-              <span class="text-slate-500 text-xs"> · ${fmtDate(cm.at)}</span>
-              <div class="text-slate-600">${esc(cm.text)}</div>
-            </div>`).join('') || '<div class="text-sm text-slate-500">No comments yet.</div>'}
-        </div>
-        <div class="flex gap-2">
-          <input data-cand="${cand.id}" class="commenter-name w-28 shrink-0 border border-slate-200 rounded-lg px-2.5 py-2 text-xs focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Your name" value="${esc(getDisplayName())}">
-          <input data-cand="${cand.id}" class="comment-input flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100" placeholder="Add a comment and press Enter">
-        </div>
-      </div>
     </div>
   </details>`;
 }
@@ -1025,10 +1010,6 @@ function bindDashboard(role, candidates){
     });
   });
 
-  document.querySelectorAll('.commenter-name').forEach(inp=>{
-    inp.addEventListener('change', ()=> setDisplayName(inp.value.trim()));
-  });
-
   document.querySelectorAll('.comment-trigger-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const cand = candidates.find(c=>c.id===btn.dataset.cand);
@@ -1041,8 +1022,7 @@ function bindDashboard(role, candidates){
     sel.addEventListener('change', async ()=>{
       const cand = candidates.find(c=>c.id===sel.dataset.cand);
       if (!cand) return;
-      const nameInp = document.querySelector(`.commenter-name[data-cand="${sel.dataset.cand}"]`);
-      const by = (nameInp && nameInp.value.trim()) || getDisplayName() || 'Anonymous';
+      const by = getDisplayName() || 'Anonymous';
       const prev = { status: cand.status, statusBy: cand.statusBy, statusAt: cand.statusAt };
       cand.status = sel.value || null;
       cand.statusBy = by;
@@ -1051,26 +1031,6 @@ function bindDashboard(role, candidates){
       catch(err){
         Object.assign(cand, prev); sel.value = prev.status || '';
         toast(err.message || 'Could not save status — try again', 'error');
-      }
-    });
-  });
-
-  document.querySelectorAll('.comment-input').forEach(inp=>{
-    inp.addEventListener('keydown', async e=>{
-      if (e.key !== 'Enter' || !inp.value.trim()) return;
-      const cand = candidates.find(c=>c.id===inp.dataset.cand);
-      if (!cand) return;
-      const nameInp = document.querySelector(`.commenter-name[data-cand="${inp.dataset.cand}"]`);
-      const by = (nameInp && nameInp.value.trim()) || getDisplayName() || 'Anonymous';
-      if (nameInp && nameInp.value.trim()) setDisplayName(nameInp.value.trim());
-      const text = inp.value.trim();
-      cand.comments = cand.comments || [];
-      cand.comments.push({ by, text, at: nowIso() });
-      inp.value = '';
-      try { await Store.saveCandidate(role.id, cand); }
-      catch(err){
-        cand.comments.pop(); inp.value = text;
-        toast(err.message || 'Could not save comment — try again', 'error');
       }
     });
   });
