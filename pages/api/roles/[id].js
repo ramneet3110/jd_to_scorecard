@@ -13,7 +13,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'PUT') {
     const role = req.body;
-    const { error } = await db.from('roles').update(roleToRow(role)).eq('id', id);
+    const { error } = await db.from('roles').upsert(roleToRow(role), { onConflict: 'id' });
     if (error) return res.status(500).json({ error: error.message });
     return res.status(200).json(role);
   }
