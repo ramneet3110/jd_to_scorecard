@@ -304,8 +304,10 @@ async function renderRolesInto(roles){
         confirmLabel: 'Delete role', danger: true
       });
       if (!ok) return;
-      await Store.deleteRole(btn.dataset.roleId);
-      toast('Role deleted', 'success');
+      try {
+        await Store.deleteRole(btn.dataset.roleId);
+        toast('Role deleted', 'success');
+      } catch(err){ toast(err.message || 'Could not delete role — try again', 'error'); }
     });
   });
 }
@@ -481,9 +483,11 @@ function bindDefineForm(){
       confirmLabel: 'Delete role', danger: true
     });
     if (!ok) return;
-    await Store.deleteRole(role.id);
-    toast('Role deleted', 'success');
-    location.hash = '#roles';
+    try {
+      await Store.deleteRole(role.id);
+      toast('Role deleted', 'success');
+      location.hash = '#roles';
+    } catch(err){ toast(err.message || 'Could not delete role — try again', 'error'); }
   });
 
   document.getElementById('jd-file-input').addEventListener('change', async e=>{
@@ -559,8 +563,10 @@ function bindDefineForm(){
   document.getElementById('save-draft-btn').addEventListener('click', async ()=>{
     syncPlainFieldsIntoRole();
     role.criteria = collectCriteriaFromForm();
-    await Store.saveRole(role);
-    toast('Draft saved', 'success');
+    try {
+      await Store.saveRole(role);
+      toast('Draft saved', 'success');
+    } catch(err){ toast(err.message || 'Could not save draft — try again', 'error'); }
   });
 
   document.getElementById('approve-btn').addEventListener('click', async ()=>{
@@ -568,13 +574,19 @@ function bindDefineForm(){
     if (!name) { toast('Enter your name next to the Approve button first', 'error'); return; }
     setDisplayName(name);
     syncPlainFieldsIntoRole();
+    const prevStatus = role.status, prevApprovedBy = role.approvedBy, prevApprovedAt = role.approvedAt;
     role.criteria = collectCriteriaFromForm();
     role.status = 'approved';
     role.approvedBy = name;
     role.approvedAt = nowIso();
-    await Store.saveRole(role);
-    toast('Scorecard approved', 'success');
-    location.hash = '#role/' + role.id;
+    try {
+      await Store.saveRole(role);
+      toast('Scorecard approved', 'success');
+      location.hash = '#role/' + role.id;
+    } catch(err){
+      role.status = prevStatus; role.approvedBy = prevApprovedBy; role.approvedAt = prevApprovedAt;
+      toast(err.message || 'Could not approve scorecard — try again', 'error');
+    }
   });
 }
 
@@ -891,10 +903,15 @@ function bindDashboard(role, candidates){
       if (!cand) return;
       const nameInp = document.querySelector(`.commenter-name[data-cand="${sel.dataset.cand}"]`);
       const by = (nameInp && nameInp.value.trim()) || getDisplayName() || 'Anonymous';
+      const prev = { status: cand.status, statusBy: cand.statusBy, statusAt: cand.statusAt };
       cand.status = sel.value || null;
       cand.statusBy = by;
       cand.statusAt = nowIso();
-      await Store.saveCandidate(role.id, cand);
+      try { await Store.saveCandidate(role.id, cand); }
+      catch(err){
+        Object.assign(cand, prev); sel.value = prev.status || '';
+        toast(err.message || 'Could not save status — try again', 'error');
+      }
     });
   });
 
@@ -906,10 +923,15 @@ function bindDashboard(role, candidates){
       const nameInp = document.querySelector(`.commenter-name[data-cand="${inp.dataset.cand}"]`);
       const by = (nameInp && nameInp.value.trim()) || getDisplayName() || 'Anonymous';
       if (nameInp && nameInp.value.trim()) setDisplayName(nameInp.value.trim());
+      const text = inp.value.trim();
       cand.comments = cand.comments || [];
-      cand.comments.push({ by, text: inp.value.trim(), at: nowIso() });
+      cand.comments.push({ by, text, at: nowIso() });
       inp.value = '';
-      await Store.saveCandidate(role.id, cand);
+      try { await Store.saveCandidate(role.id, cand); }
+      catch(err){
+        cand.comments.pop(); inp.value = text;
+        toast(err.message || 'Could not save comment — try again', 'error');
+      }
     });
   });
 
