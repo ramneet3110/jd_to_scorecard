@@ -45,6 +45,31 @@ insert into storage.buckets (id, name, public)
 values ('resumes', 'resumes', false)
 on conflict (id) do nothing;
 
+-- Role categorization: Tech / Non-Tech group, with a user-extensible list of categories per group
+-- (Backend, Frontend, Sales, Marketing, etc.), picked when a role is created.
+create table if not exists role_categories (
+  id text primary key,
+  group_name text not null check (group_name in ('Tech','Non-Tech')),
+  name text not null,
+  created_at timestamptz not null default now(),
+  unique (group_name, name)
+);
+
+insert into role_categories (id, group_name, name) values
+  ('cat_tech_backend', 'Tech', 'Backend'),
+  ('cat_tech_frontend', 'Tech', 'Frontend'),
+  ('cat_tech_fullstack', 'Tech', 'Full Stack'),
+  ('cat_tech_devops', 'Tech', 'DevOps'),
+  ('cat_tech_automation', 'Tech', 'Automation'),
+  ('cat_nontech_sales', 'Non-Tech', 'Sales'),
+  ('cat_nontech_marketing', 'Non-Tech', 'Marketing'),
+  ('cat_nontech_cs', 'Non-Tech', 'Customer Success'),
+  ('cat_nontech_revops', 'Non-Tech', 'RevOps')
+on conflict (group_name, name) do nothing;
+
+alter table roles add column if not exists role_group text;
+alter table roles add column if not exists category text;
+
 -- This app talks to Supabase only from server-side API routes using the service-role key,
 -- which bypasses Row Level Security. No RLS policies are required for it to work, but if you
 -- later expose the anon key to the browser, enable RLS and add policies before doing so.

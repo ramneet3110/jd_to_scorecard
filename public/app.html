@@ -98,6 +98,78 @@ function confirmModal(opts){
     overlay.querySelector('#confirm-modal-ok').addEventListener('click', ()=>cleanup(true));
   });
 }
+let roleCategoriesCache = null;
+async function loadRoleCategories(forceRefresh){
+  if (roleCategoriesCache && !forceRefresh) return roleCategoriesCache;
+  try { roleCategoriesCache = await Store.listCategories(); }
+  catch(e){ roleCategoriesCache = []; }
+  return roleCategoriesCache;
+}
+
+function pickRoleCategoryModal(){
+  return new Promise(async (resolve)=>{
+    const categories = await loadRoleCategories();
+    let group = 'Tech';
+    const overlay = document.createElement('div');
+    overlay.className = 'fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 fade-in';
+    const cleanup = (val)=>{ overlay.remove(); resolve(val); };
+
+    const render = ()=>{
+      const opts = categories.filter(c=>c.groupName===group).map(c=>c.name);
+      overlay.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+          <h3 class="font-bold text-slate-900 text-lg mb-1">New role</h3>
+          <p class="text-sm text-slate-600 mb-4">Pick a role type and category so this shows up in the right place.</p>
+          <div class="mb-4">
+            <label class="text-xs font-semibold text-slate-500 uppercase block mb-1.5">Role type</label>
+            <div class="flex gap-2">
+              <button type="button" data-group="Tech" class="role-group-btn flex-1 text-sm font-semibold px-3 py-2 rounded-xl border transition ${group==='Tech' ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}">Tech</button>
+              <button type="button" data-group="Non-Tech" class="role-group-btn flex-1 text-sm font-semibold px-3 py-2 rounded-xl border transition ${group==='Non-Tech' ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}">Non-Tech</button>
+            </div>
+          </div>
+          <div class="mb-1">
+            <label class="text-xs font-semibold text-slate-500 uppercase block mb-1.5">Category</label>
+            <select id="role-category-select" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
+              ${opts.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}
+              <option value="__add_new__">+ Add new category…</option>
+            </select>
+            <input id="role-category-new" type="text" placeholder="New category name" class="hidden mt-2 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-100">
+          </div>
+          <div class="flex justify-end gap-2 mt-5">
+            <button id="role-cat-cancel" class="text-sm font-medium px-4 py-2 rounded-full border border-slate-200 hover:bg-slate-50">Cancel</button>
+            <button id="role-cat-ok" class="text-sm font-semibold px-4 py-2 rounded-full bg-teal-800 hover:bg-teal-900 text-white shadow-sm">Create role</button>
+          </div>
+        </div>`;
+      overlay.querySelectorAll('.role-group-btn').forEach(btn=>{
+        btn.addEventListener('click', ()=>{ group = btn.dataset.group; render(); });
+      });
+      const sel = overlay.querySelector('#role-category-select');
+      const newInp = overlay.querySelector('#role-category-new');
+      sel.addEventListener('change', ()=>{
+        newInp.classList.toggle('hidden', sel.value !== '__add_new__');
+        if (sel.value === '__add_new__') newInp.focus();
+      });
+      overlay.querySelector('#role-cat-cancel').addEventListener('click', ()=> cleanup(null));
+      overlay.querySelector('#role-cat-ok').addEventListener('click', async ()=>{
+        let category = sel.value;
+        if (category === '__add_new__' || !category) {
+          category = newInp.value.trim();
+          if (!category) { newInp.focus(); return; }
+          try {
+            const created = await Store.addCategory(group, category);
+            category = created.name;
+            await loadRoleCategories(true);
+          } catch(e){ toast(e.message || 'Could not save category', 'error'); return; }
+        }
+        cleanup({ roleGroup: group, category });
+      });
+    };
+    render();
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', e=>{ if (e.target === overlay) cleanup(null); });
+  });
+}
+
 function deriveRoleTitle(role){
   if (role.title && role.title !== 'New role') return role.title;
   if (role.department) return role.department + ' hire';
@@ -172,7 +244,9 @@ const Store = {
   async saveCandidate(roleId, cand){
     await api('/roles/' + roleId + '/candidates/' + cand.id, { method: 'PUT', body: cand });
   },
-  async deleteRole(id){ await api('/roles/' + id, { method: 'DELETE' }); }
+  async deleteRole(id){ await api('/roles/' + id, { method: 'DELETE' }); },
+  async listCategories(){ return api('/categories'); },
+  async addCategory(groupName, name){ return api('/categories', { method: 'POST', body: { groupName, name } }); }
 };
 
 /* ====================== FILE TEXT EXTRACTION ====================== */
@@ -267,12 +341,24 @@ function statusBadge(status){
   return `<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">Draft</span>`;
 }
 
+let rolesGroupFilter = 'All';
+let rolesListCache = [];
+
+function categoryBadgeHtml(r){
+  if (!r.roleGroup && !r.category) return '';
+  const tone = r.roleGroup === 'Non-Tech' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-sky-50 text-sky-700 border-sky-200';
+  const label = [r.roleGroup, r.category].filter(Boolean).join(' · ');
+  return `<span class="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full border ${tone}">${esc(label)}</span>`;
+}
+
 async function renderRolesInto(roles){
   const root = document.getElementById('roles-root');
   if (!root) return;
   roles = roles || [];
+  rolesListCache = roles;
   const counts = {};
   for (const r of roles) { counts[r.id] = (await Store.listCandidates(r.id)).length; }
+  const visibleRoles = rolesGroupFilter === 'All' ? roles : roles.filter(r=>r.roleGroup===rolesGroupFilter);
   root.innerHTML = `
     <div class="relative overflow-hidden rounded-2xl border border-slate-200 mb-6 px-6 py-8 card-elevate"
       style="background:
@@ -290,13 +376,20 @@ async function renderRolesInto(roles){
         <button id="new-role-btn" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
       </div>
     </div>
+    ${roles.length === 0 ? '' : `
+      <div class="flex items-center gap-2 mb-4">
+        ${['All','Tech','Non-Tech'].map(g=>`
+          <button type="button" data-filter="${g}" class="role-filter-btn text-xs font-semibold px-3.5 py-1.5 rounded-full border transition ${rolesGroupFilter===g ? 'bg-teal-800 border-teal-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50 bg-white'}">${g}</button>
+        `).join('')}
+      </div>`}
     ${roles.length === 0 ? `
       <div class="border-2 border-dashed border-slate-200 rounded-2xl py-16 text-center">
         <p class="text-slate-600 mb-4">Nothing here yet — paste in a job description and watch a scorecard build itself in seconds.</p>
         <button id="new-role-btn-2" class="bg-teal-800 hover:bg-teal-900 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-sm btn-tactile">+ New Role</button>
-      </div>` : `
+      </div>` : visibleRoles.length === 0 ? `
+      <div class="border-2 border-dashed border-slate-200 rounded-2xl py-16 text-center text-slate-500">No roles in "${esc(rolesGroupFilter)}" yet.</div>` : `
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        ${roles.map(r=>`
+        ${visibleRoles.map(r=>`
           <a href="#role/${r.id}" class="relative block bg-white border border-slate-200 rounded-2xl p-5 pt-6 hover:border-teal-300 hover:-translate-y-0.5 transition card-elevate card-elevate-hover sheen overflow-hidden">
             <div class="absolute top-0 left-0 right-0 h-1.5 ${r.status==='approved' ? 'bg-gradient-to-r from-emerald-400 to-teal-700' : 'bg-gradient-to-r from-amber-300 to-amber-500'}"></div>
             <div class="flex items-start justify-between mb-2 gap-2">
@@ -308,6 +401,7 @@ async function renderRolesInto(roles){
                 </button>
               </div>
             </div>
+            ${categoryBadgeHtml(r) ? `<div class="mb-2">${categoryBadgeHtml(r)}</div>` : ''}
             <div class="text-xs text-slate-600 space-y-1">
               <div>${[r.department, r.criteria && r.criteria.filters && r.criteria.filters.geography].filter(Boolean).map(esc).join(' · ') || 'No department set'}</div>
               <div>${r.hiringManager ? 'HM: ' + esc(r.hiringManager) : ''}</div>
@@ -319,6 +413,12 @@ async function renderRolesInto(roles){
   `;
   const b1 = document.getElementById('new-role-btn'); if(b1) b1.onclick = createNewRole;
   const b2 = document.getElementById('new-role-btn-2'); if(b2) b2.onclick = createNewRole;
+  document.querySelectorAll('.role-filter-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      rolesGroupFilter = btn.dataset.filter;
+      renderRolesInto(rolesListCache);
+    });
+  });
   document.querySelectorAll('.delete-role-btn').forEach(btn=>{
     btn.addEventListener('click', async e=>{
       e.preventDefault(); e.stopPropagation();
@@ -337,13 +437,16 @@ async function renderRolesInto(roles){
 }
 
 async function createNewRole(){
+  const picked = await pickRoleCategoryModal();
+  if (!picked) return;
   const id = uid();
   const role = {
     id, title: 'New role', createdAt: nowIso(), status: 'draft',
     department: '', location: '', hiringManager: '',
     jdText: '', jdSource: 'text', jdFileName: '',
     criteria: { mustHave: [], goodToHave: [], minExperience: null, relevantExperience: '', filters: { geography:'', peopleManagement:false, education:'' } },
-    approvedBy: '', approvedAt: ''
+    approvedBy: '', approvedAt: '',
+    roleGroup: picked.roleGroup, category: picked.category
   };
   await Store.saveRole(role);
   location.hash = '#role/' + id + '/define';
@@ -860,7 +963,10 @@ function renderDashboard(role, candidates){
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="M8 14h3M8 17h5"/></svg>
           </div>
           <div class="text-left">
-            <h1 class="text-2xl font-extrabold text-slate-900 text-left tracking-tight">${esc(deriveRoleTitle(role))}</h1>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-2xl font-extrabold text-slate-900 text-left tracking-tight">${esc(deriveRoleTitle(role))}</h1>
+              ${categoryBadgeHtml(role)}
+            </div>
             <p class="text-xs text-slate-600 mt-1 text-left">${[role.department, role.criteria.filters.geography].filter(Boolean).map(esc).join(' · ')}</p>
             <p class="text-xs text-slate-600 mt-0.5 text-left">${role.hiringManager ? 'HM: ' + esc(role.hiringManager) + ' · ' : ''}Approved by ${esc(role.approvedBy)} · ${fmtDate(role.approvedAt)}</p>
           </div>
