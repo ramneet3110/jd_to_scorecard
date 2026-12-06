@@ -619,15 +619,23 @@ let roleDashCache = null;
 const CANDIDATES_PAGE_SIZE = 10;
 let candidatesPage = 1;
 
+let openCandidateIds = new Set();
+
 async function viewRoleDashboard(roleId){
   if (unsubCandidates) { unsubCandidates(); unsubCandidates = null; }
   candidatesPage = 1;
+  openCandidateIds = new Set();
   document.getElementById('app').innerHTML = shell(`<div id="dash-root" class="fade-in text-center text-slate-500 py-16">Loading…</div>`);
   bindShell();
   const role = await Store.getRole(roleId);
   if (!role) { document.getElementById('dash-root').innerHTML = `<p class="text-slate-600">Role not found.</p>`; return; }
   if (role.status !== 'approved') { location.hash = '#role/' + roleId + '/define'; return; }
   roleDashCache = role;
+  document.getElementById('dash-root').addEventListener('toggle', e=>{
+    const det = e.target;
+    if (!(det instanceof HTMLElement) || det.tagName !== 'DETAILS' || !det.dataset.candId) return;
+    if (det.open) openCandidateIds.add(det.dataset.candId); else openCandidateIds.delete(det.dataset.candId);
+  }, true);
   unsubCandidates = Store.watchCandidates(roleId, cands=> renderDashboard(role, cands));
 }
 
@@ -723,9 +731,15 @@ function statusSelectHtml(cand){
 }
 
 function renderDashboard(role, candidates){
-  candidates = (candidates||[]).slice().sort((a,b)=> (b.score ?? -1) - (a.score ?? -1));
   const root = document.getElementById('dash-root');
   if (!root) return;
+  const active = document.activeElement;
+  if (active && root.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) {
+    // user is mid-interaction (typing a comment, an open status dropdown) — skip this
+    // poll-triggered refresh so it doesn't yank focus or close what they have open.
+    return;
+  }
+  candidates = (candidates||[]).slice().sort((a,b)=> (b.score ?? -1) - (a.score ?? -1));
   const c = role.criteria;
 
   const totalPages = Math.max(1, Math.ceil(candidates.length / CANDIDATES_PAGE_SIZE));
@@ -833,8 +847,9 @@ function scoreRingHtml(score){
 function candidateCardHtml(cand, idx, autoOpen){
   const score = cand.score;
   const accent = score==null ? 'bg-slate-200' : score>=75 ? 'bg-emerald-500' : score>=50 ? 'bg-amber-500' : 'bg-rose-500';
+  const isOpen = autoOpen || openCandidateIds.has(cand.id);
   return `
-  <details ${autoOpen ? 'open' : ''} style="animation-delay:${Math.min(idx,12)*35}ms" class="relative bg-white border border-slate-200 rounded-2xl card-elevate card-elevate-hover transition overflow-hidden pl-1.5 fade-in">
+  <details data-cand-id="${cand.id}" ${isOpen ? 'open' : ''} style="animation-delay:${Math.min(idx,12)*35}ms" class="relative bg-white border border-slate-200 rounded-2xl card-elevate card-elevate-hover transition overflow-hidden pl-1.5 fade-in">
     <div class="absolute top-0 left-0 bottom-0 w-1.5 ${accent}"></div>
     <summary class="px-5 py-4 flex items-center gap-4">
       <span class="text-slate-300 text-xs font-medium w-5 shrink-0">#${idx+1}</span>
@@ -1071,7 +1086,6 @@ function downloadCandidatesXlsx(role, candidates){
     Rank: i+1,
     Candidate: c.candidateName || c.fileName,
     File: c.fileName,
-    'Resume link': resumeLinkUrl(c) || '',
     Score: c.score,
     Status: c.status || '',
     Matched: (c.matched||[]).join('; '),
@@ -1080,16 +1094,20 @@ function downloadCandidatesXlsx(role, candidates){
     'Gaps / concerns': (c.gapBullets||[]).join(' | ')
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{wch:6},{wch:22},{wch:22},{wch:34},{wch:8},{wch:10},{wch:30},{wch:30},{wch:50},{wch:50}];
+  ws['!cols'] = [{wch:6},{wch:22},{wch:22},{wch:8},{wch:10},{wch:30},{wch:30},{wch:50},{wch:50}];
   candidates.forEach((c, i)=>{
     const url = resumeLinkUrl(c);
     if (!url) return;
-    const addr = XLSX.utils.encode_cell({ r: i+1, c: 3 });
-    if (ws[addr]) ws[addr].l = { Target: url, Tooltip: 'Open resume' };
+    // Hyperlink the Candidate name cell itself (col 1), same as the dashboard's name link.
+    const addr = XLSX.utils.encode_cell({ r: i+1, c: 1 });
+    if (ws[addr]) {
+      ws[addr].l = { Target: url, Tooltip: 'Open resume' };
+      ws[addr].s = { font: { color: { rgb: '1D4ED8' }, underline: true } };
+    }
   });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Candidates');
-  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx', cellStyles: true });
   const blob = new Blob([out], { type: 'application/octet-stream' });
   const filename = (role.title || 'candidates').replace(/[^a-z0-9]+/gi,'_') + '_report.xlsx';
   const url = URL.createObjectURL(blob);
