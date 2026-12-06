@@ -121,6 +121,29 @@ async function api(path, opts){
   return res.status === 204 ? null : res.json();
 }
 
+async function arrayBufferToBase64(buf){
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function uploadResumeFile(roleId, candId, file){
+  const base64 = await arrayBufferToBase64(await file.arrayBuffer());
+  const result = await api('/roles/' + roleId + '/candidates/' + candId + '/upload', {
+    method: 'POST', body: { fileName: file.name, fileBase64: base64 }
+  });
+  return result.filePath;
+}
+
+function resumeLinkUrl(cand){
+  if (!cand.filePath) return '';
+  return location.origin + '/api/roles/' + cand.roleId + '/candidates/' + cand.id + '/resume';
+}
+
 const POLL_MS = 4000;
 
 const Store = {
@@ -830,7 +853,12 @@ function candidateCardHtml(cand, idx, autoOpen){
           <span class="text-[9px] font-semibold ${score>=75?'text-emerald-700':score>=50?'text-amber-700':'text-rose-700'}">${fitLabel(score)}</span>
         </div>`}
       <div class="flex-1 min-w-0">
-        <div class="font-medium text-slate-900 truncate">${esc(cand.candidateName || cand.fileName || 'Candidate')}</div>
+        <div class="font-medium text-slate-900 truncate flex items-center gap-1.5">
+          <span class="truncate">${esc(cand.candidateName || cand.fileName || 'Candidate')}</span>
+          ${cand.filePath ? `<a href="${esc(resumeLinkUrl(cand))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open resume" class="shrink-0 text-teal-700 hover:text-teal-900">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.76"/><path d="M14 11a5 5 0 0 0-7.07 0l-2.83 2.83a5 5 0 0 0 7.07 7.07L12 19.24"/></svg>
+          </a>` : ''}
+        </div>
         <div class="text-xs text-slate-500 truncate">${esc(friendlyFileLabel(cand))}</div>
       </div>
       <div onclick="event.stopPropagation()">${statusSelectHtml(cand)}</div>
@@ -1020,8 +1048,13 @@ async function handleResumeFiles(role, files){
         score: typeof result.score === 'number' ? Math.max(0,Math.min(100,Math.round(result.score))) : 0,
         matched: result.matched || [], missing: result.missing || [],
         fitBullets: result.fitBullets || [], gapBullets: result.gapBullets || [],
-        status: null, comments: [], createdAt: nowIso(), scoredAt: nowIso()
+        status: null, comments: [], createdAt: nowIso(), scoredAt: nowIso(), filePath: ''
       };
+      try {
+        statusSpan.textContent = 'Saving file…';
+        cand.filePath = await uploadResumeFile(role.id, cand.id, file);
+      } catch(uploadErr){ /* non-fatal: scoring still saves, just no resume link */ }
+      statusSpan.textContent = 'Saving…';
       await Store.saveCandidate(role.id, cand);
       statusSpan.textContent = 'Done ✓';
       done++; updateSummary();
@@ -1049,6 +1082,7 @@ function downloadCandidatesXlsx(role, candidates){
     Rank: i+1,
     Candidate: c.candidateName || c.fileName,
     File: c.fileName,
+    'Resume link': resumeLinkUrl(c) || '',
     Score: c.score,
     Status: c.status || '',
     Matched: (c.matched||[]).join('; '),
@@ -1057,7 +1091,13 @@ function downloadCandidatesXlsx(role, candidates){
     'Gaps / concerns': (c.gapBullets||[]).join(' | ')
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{wch:6},{wch:22},{wch:22},{wch:8},{wch:10},{wch:30},{wch:30},{wch:50},{wch:50}];
+  ws['!cols'] = [{wch:6},{wch:22},{wch:22},{wch:34},{wch:8},{wch:10},{wch:30},{wch:30},{wch:50},{wch:50}];
+  candidates.forEach((c, i)=>{
+    const url = resumeLinkUrl(c);
+    if (!url) return;
+    const addr = XLSX.utils.encode_cell({ r: i+1, c: 3 });
+    if (ws[addr]) ws[addr].l = { Target: url, Tooltip: 'Open resume' };
+  });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Candidates');
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });

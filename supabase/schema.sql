@@ -36,6 +36,15 @@ create table if not exists candidates (
 
 create index if not exists candidates_role_id_idx on candidates(role_id);
 
+-- Resume file storage (for the "View resume" link on each candidate, and the Excel export's
+-- Resume link column). The app only ever reads/writes this bucket from server-side API routes
+-- using the service-role key, via short-lived signed URLs — so the bucket stays private.
+alter table candidates add column if not exists file_path text;
+
+insert into storage.buckets (id, name, public)
+values ('resumes', 'resumes', false)
+on conflict (id) do nothing;
+
 -- This app talks to Supabase only from server-side API routes using the service-role key,
 -- which bypasses Row Level Security. No RLS policies are required for it to work, but if you
 -- later expose the anon key to the browser, enable RLS and add policies before doing so.
