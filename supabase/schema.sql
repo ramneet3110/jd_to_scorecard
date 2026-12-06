@@ -1,0 +1,41 @@
+-- Run this once in the Supabase SQL editor (or via the Supabase MCP connector) before first deploy.
+
+create table if not exists roles (
+  id text primary key,
+  title text not null default 'Untitled role',
+  department text default '',
+  location text default '',
+  hiring_manager text default '',
+  jd_text text default '',
+  jd_source text default 'text',
+  jd_file_name text default '',
+  status text not null default 'draft',
+  approved_by text default '',
+  approved_at timestamptz,
+  criteria jsonb not null default '{"mustHave":[],"goodToHave":[],"minExperience":null,"relevantExperience":"","filters":{"geography":"","peopleManagement":false,"education":""}}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists candidates (
+  id text primary key,
+  role_id text not null references roles(id) on delete cascade,
+  file_name text default '',
+  candidate_name text default '',
+  score int,
+  matched jsonb default '[]'::jsonb,
+  missing jsonb default '[]'::jsonb,
+  fit_bullets jsonb default '[]'::jsonb,
+  gap_bullets jsonb default '[]'::jsonb,
+  status text,
+  status_by text,
+  status_at timestamptz,
+  comments jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  scored_at timestamptz
+);
+
+create index if not exists candidates_role_id_idx on candidates(role_id);
+
+-- This app talks to Supabase only from server-side API routes using the service-role key,
+-- which bypasses Row Level Security. No RLS policies are required for it to work, but if you
+-- later expose the anon key to the browser, enable RLS and add policies before doing so.
