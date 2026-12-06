@@ -1014,7 +1014,7 @@ function renderDashboard(role, candidates){
         <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(254,249,195,0.7),rgba(254,249,195,0.15));">
           <span class="text-xs font-bold text-amber-300 uppercase tracking-wide">Experience</span>
           <div class="mt-2 text-slate-700">${c.minExperience ? c.minExperience + '+ yrs' : 'Not specified'}${c.relevantExperience ? ' · ' + esc(c.relevantExperience) : ''}</div></div>
-        <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(241,245,249,0.9),rgba(241,245,249,0.3));">
+        <div class="rounded-xl p-4" style="background:linear-gradient(135deg,rgba(255,255,255,0.07),rgba(255,255,255,0.02));">
           <span class="text-xs font-bold text-slate-600 uppercase tracking-wide">Other filters</span>
           <div class="mt-2 text-slate-700">${[c.filters.geography, c.filters.peopleManagement?'People management required':'', c.filters.education].filter(Boolean).map(esc).join(' · ') || 'None'}</div></div>
       </div>
